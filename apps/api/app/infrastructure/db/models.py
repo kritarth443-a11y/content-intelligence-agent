@@ -24,6 +24,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.ingestion import (
     AnalysisStatus,
+    ClipReviewStatus,
+    ClipRunStatus,
+    ClipSourceType,
     PipelineJobStatus,
     TranscriptStatus,
     VideoAssetKind,
@@ -458,7 +461,7 @@ class LLMUsageRecord(Base):
     __tablename__ = "llm_usage_records"
     __table_args__ = (
         CheckConstraint(
-            "stage IN ('map', 'reduce', 'repair', 'single_pass')",
+            "stage IN ('map', 'reduce', 'repair', 'single_pass', 'clip_scoring', 'clip_repair')",
             name="llm_usage_stage_valid",
         ),
         CheckConstraint("input_tokens >= 0", name="llm_usage_input_tokens_non_negative"),
@@ -468,6 +471,7 @@ class LLMUsageRecord(Base):
         CheckConstraint("status IN ('succeeded', 'failed')", name="llm_usage_status_valid"),
         Index("ix_llm_usage_records_workspace_id", "workspace_id"),
         Index("ix_llm_usage_records_analysis_id", "analysis_id"),
+        Index("ix_llm_usage_records_clip_run_id", "clip_run_id"),
         Index("ix_llm_usage_records_job_id", "job_id"),
     )
 
@@ -477,6 +481,9 @@ class LLMUsageRecord(Base):
     )
     analysis_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("content_analyses.id", ondelete="CASCADE"), nullable=True
+    )
+    clip_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clip_runs.id", ondelete="CASCADE"), nullable=True
     )
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
@@ -497,3 +504,170 @@ class LLMUsageRecord(Base):
     )
 
     analysis: Mapped[ContentAnalysis | None] = relationship(back_populates="usage_records")
+    clip_run: Mapped[ClipRun | None] = relationship(back_populates="usage_records")
+
+
+class ClipRun(Base):
+    """Phase 7 short-form clip discovery, scoring, and ranking run for a video."""
+
+    __tablename__ = "clip_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'processing', 'completed', 'failed', 'cancelled', 'retrying')",
+            name="clip_runs_status_valid",
+        ),
+        CheckConstraint(
+            "source_mode IN ('analysis_plus_transcript', 'transcript_fallback')",
+            name="clip_runs_source_mode_valid",
+        ),
+        CheckConstraint(
+            "target_min_duration_ms > 0 AND target_max_duration_ms >= target_min_duration_ms",
+            name="clip_runs_target_duration_valid",
+        ),
+        CheckConstraint("max_candidates >= 1 AND max_candidates <= 50", name="clip_runs_max_candidates_range"),
+        CheckConstraint("candidate_count >= 0", name="clip_runs_candidate_count_non_negative"),
+        CheckConstraint("suppressed_count >= 0", name="clip_runs_suppressed_count_non_negative"),
+        Index("ix_clip_runs_workspace_id", "workspace_id"),
+        Index("ix_clip_runs_project_id", "project_id"),
+        Index("ix_clip_runs_video_id", "video_id"),
+        Index("ix_clip_runs_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    transcript_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("content_analyses.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default=ClipRunStatus.QUEUED.value, nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(64), default="fake", nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="fake-clips-v1", nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), default="p7-v1", nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    source_mode: Mapped[str] = mapped_column(
+        String(48), default="analysis_plus_transcript", nullable=False
+    )
+    target_min_duration_ms: Mapped[int] = mapped_column(Integer, default=20000, nullable=False)
+    target_max_duration_ms: Mapped[int] = mapped_column(Integer, default=60000, nullable=False)
+    max_candidates: Mapped[int] = mapped_column(Integer, default=12, nullable=False)
+    input_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    suppressed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rubric_weights_json: Mapped[dict[str, float]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    warnings_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    candidates: Mapped[list[ClipCandidate]] = relationship(
+        back_populates="clip_run", cascade="all, delete-orphan"
+    )
+    usage_records: Mapped[list[LLMUsageRecord]] = relationship(
+        back_populates="clip_run", cascade="all, delete-orphan"
+    )
+
+
+class ClipCandidate(Base):
+    """Ranked and explainably scored short-form clip recommendation."""
+
+    __tablename__ = "clip_candidates"
+    __table_args__ = (
+        CheckConstraint(
+            f"source_type IN ('{ClipSourceType.ANALYSIS_MOMENT.value}', "
+            f"'{ClipSourceType.TOPIC_SEGMENT.value}', '{ClipSourceType.TRANSCRIPT_FALLBACK.value}')",
+            name="clip_candidates_source_type_valid",
+        ),
+        CheckConstraint("start_ms >= 0 AND end_ms > start_ms", name="clip_candidates_bounds_valid"),
+        CheckConstraint(
+            "original_start_ms >= 0 AND original_end_ms > original_start_ms",
+            name="clip_candidates_original_bounds_valid",
+        ),
+        CheckConstraint("duration_ms > 0", name="clip_candidates_duration_positive"),
+        CheckConstraint(
+            "overall_score >= 0.0 AND overall_score <= 100.0",
+            name="clip_candidates_score_range",
+        ),
+        CheckConstraint(
+            f"review_status IN ('{ClipReviewStatus.PENDING.value}', "
+            f"'{ClipReviewStatus.APPROVED.value}', '{ClipReviewStatus.REJECTED.value}')",
+            name="clip_candidates_review_status_valid",
+        ),
+        Index("ix_clip_candidates_clip_run_id_rank_order", "clip_run_id", "rank_order"),
+        Index("ix_clip_candidates_video_id_overall_score", "video_id", "overall_score"),
+        Index("ix_clip_candidates_review_status", "review_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    clip_run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clip_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    rank_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    candidate_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_type: Mapped[str] = mapped_column(
+        String(32), default=ClipSourceType.ANALYSIS_MOMENT.value, nullable=False
+    )
+    start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    original_start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    original_end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    title_hint: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    opening_hook_excerpt: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    transcript_excerpt: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    segment_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    structure_markers: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    scores_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    overall_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    strengths: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    weaknesses: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    boundary_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    overlap_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    is_suppressed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    suppressed_by_candidate_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("clip_candidates.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    suppression_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    review_status: Mapped[str] = mapped_column(
+        String(32), default=ClipReviewStatus.PENDING.value, nullable=False
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    boundary_adjusted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    clip_run: Mapped[ClipRun] = relationship(back_populates="candidates")
+
