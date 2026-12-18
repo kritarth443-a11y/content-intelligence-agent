@@ -34,3 +34,7 @@ Track active technical blockers, host environment constraints, and deferred risk
 7. **Playwright / Headless Browser Automation Not Installed on Host**
    - **Observed:** Playwright and headless browser CDP automation tooling are not installed on the host.
    - **Impact:** Live runtime verification of `apps/web` checked HTTP status codes, SSR-rendered HTML responses, and `next start` server logs across all routes, while client-side rendering, state transitions, and DOM interactions were verified via Vitest and Testing Library (`jsdom`).
+
+8. **Live `faster-whisper` Runtime Inference & Phase 5 Accuracy Matrix (`RUNTIME PENDING`)**
+   - **Observed:** `faster-whisper` is declared exclusively under optional extra `[project.optional-dependencies].transcription` in `apps/worker/pyproject.toml` and imported lazily at runtime; weights and CTranslate2 binaries are not installed on host `C:`.
+   - **Deferred Live Verification:** Alembic `0003_phase5_transcription_tables` `upgrade`/`downgrade` against PostgreSQL, real CTranslate2 `faster-whisper` inference against 16 kHz WAV audio, and the Section 5.5 Accuracy Evaluation Matrix (studio speech, noisy audio, overlapping speakers, accents, non-English/code-switched languages, long recordings, pure silence, and music-heavy audio) remain `RUNTIME PENDING` until executed in cloud/Docker runtime.

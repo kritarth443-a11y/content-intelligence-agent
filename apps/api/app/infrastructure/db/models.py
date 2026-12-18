@@ -20,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
+from app.domain.ingestion import PipelineJobStatus, TranscriptStatus, VideoAssetKind, VideoStatus
 from app.infrastructure.db.base import Base
 
 
@@ -105,6 +105,9 @@ class Project(Base):
     jobs: Mapped[list[ProcessingJob]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    transcripts: Mapped[list[Transcript]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class Video(Base):
@@ -162,6 +165,9 @@ class Video(Base):
     jobs: Mapped[list[ProcessingJob]] = relationship(
         back_populates="video", cascade="all, delete-orphan"
     )
+    transcripts: Mapped[list[Transcript]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
 
 
 class VideoAsset(Base):
@@ -191,6 +197,7 @@ class VideoAsset(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     video: Mapped[Video] = relationship(back_populates="assets")
+    transcripts: Mapped[list[Transcript]] = relationship(back_populates="audio_asset")
 
 
 class ProcessingJob(Base):
@@ -268,3 +275,94 @@ class JobEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     job: Mapped[ProcessingJob] = relationship(back_populates="events")
+
+
+class Transcript(Base):
+    """Speech-to-text transcript metadata tied to a Video and derived audio asset."""
+
+    __tablename__ = "transcripts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'processing', 'completed', 'failed', 'cancelled')",
+            name="transcripts_status_valid",
+        ),
+        CheckConstraint(
+            "duration_ms IS NULL OR duration_ms >= 0",
+            name="transcripts_duration_non_negative",
+        ),
+        CheckConstraint("segment_count >= 0", name="transcripts_segment_count_non_negative"),
+        CheckConstraint("word_count >= 0", name="transcripts_word_count_non_negative"),
+        Index("ix_transcripts_project_id", "project_id"),
+        Index("ix_transcripts_video_id", "video_id"),
+        Index("ix_transcripts_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    audio_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("video_assets.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str] = mapped_column(String(64), default="faster_whisper", nullable=False)
+    model_name: Mapped[str] = mapped_column(String(64), default="base", nullable=False)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    language_probability: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=TranscriptStatus.QUEUED.value, nullable=False
+    )
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    segment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    word_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    warnings_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    limitation_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    project: Mapped[Project] = relationship(back_populates="transcripts")
+    video: Mapped[Video] = relationship(back_populates="transcripts")
+    audio_asset: Mapped[VideoAsset | None] = relationship(back_populates="transcripts")
+    segments: Mapped[list[TranscriptSegment]] = relationship(
+        back_populates="transcript", cascade="all, delete-orphan"
+    )
+
+
+class TranscriptSegment(Base):
+    """Ordered timestamped speech segment belonging to a Transcript."""
+
+    __tablename__ = "transcript_segments"
+    __table_args__ = (
+        UniqueConstraint("transcript_id", "segment_index", name="uq_transcript_segments_order"),
+        CheckConstraint("segment_index >= 0", name="transcript_segments_index_non_negative"),
+        CheckConstraint("start_ms >= 0", name="transcript_segments_start_non_negative"),
+        CheckConstraint("end_ms >= start_ms", name="transcript_segments_end_gte_start"),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0.0 AND confidence <= 1.0)",
+            name="transcript_segments_confidence_range",
+        ),
+        Index("ix_transcript_segments_transcript_id_start_ms", "transcript_id", "start_ms"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    transcript_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="CASCADE"), nullable=False
+    )
+    segment_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    avg_logprob: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    no_speech_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speaker_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    transcript: Mapped[Transcript] = relationship(back_populates="segments")
