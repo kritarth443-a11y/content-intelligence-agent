@@ -21,12 +21,16 @@ Track active technical blockers, host environment constraints, and deferred risk
 
 4. **FFmpeg & `ffprobe` Not Installed on Host / Deferred Phase 3 Live Smoke Checks**
    - **Observed:** `ffmpeg` and `ffprobe` not in host `PATH` (installed inside `infra/docker/worker.Dockerfile` for containerized runtime).
-   - **Deferred Live Verification:** Live `alembic upgrade head` / `downgrade -1` against PostgreSQL, full `pytest` suite inside Python 3.12 containers, live streaming upload → ARQ `probe_video_metadata` → `ffprobe` execution against real synthetic MP4/WebM files, and `docker compose` integration remain `RUNTIME PENDING` until run in GitHub Codespaces or Docker.
+   - **Deferred Live Verification:** Live `alembic upgrade head` / `downgrade -1` against PostgreSQL, full `pytest` suite inside Python 3.12 containers, live streaming upload → ARQ `probe_video_metadata` → `ffprobe` execution against real synthetic MP4/WebM files, live browser E2E flow across `Projects` → `Upload` → `ProjectDetails` polling, and `docker compose` integration remain `RUNTIME PENDING` until run in GitHub Codespaces or Docker.
 
-5. **No Active Antigravity Workspace Selected**
+5. **Frontend `node_modules` Cleared on Host (`apps/web/node_modules/` Absent)**
+   - **Observed:** `apps/web/node_modules/` and `apps/web/.next/` were intentionally reclaimed from `C:` after pushing Phase 2 so heavy JS dependencies live in GitHub Codespaces / Docker rather than consuming tight local disk space.
+   - **Impact:** After Phase 3 Step 3C frontend API wiring, `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, and `npm run build` are `DEFERRED` until executed inside GitHub Codespaces or the `web` Docker container.
+
+6. **No Active Antigravity Workspace Selected**
    - **Impact:** Workspace-level auto-discovery of `.agents/skills/` and `AGENTS.md` is most reliable when `content-intelligence-agent` is opened as the active workspace.
    - **Mitigation:** Set `C:\Users\Dell 1\.gemini\antigravity\scratch\content-intelligence-agent` as the active workspace.
 
-6. **Playwright / Headless Browser Automation Not Installed on Host**
+7. **Playwright / Headless Browser Automation Not Installed on Host**
    - **Observed:** Playwright and headless browser CDP automation tooling are not installed on the host.
    - **Impact:** Live runtime verification of `apps/web` checked HTTP status codes, SSR-rendered HTML responses, and `next start` server logs across all routes, while client-side rendering, state transitions, and DOM interactions were verified via Vitest and Testing Library (`jsdom`).

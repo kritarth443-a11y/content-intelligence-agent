@@ -11,26 +11,32 @@ export interface CreateProjectInput {
 export interface NewProjectDialogProps {
   readonly open: boolean;
   readonly onClose: () => void;
-  readonly onCreateProject: (input: CreateProjectInput) => void;
+  readonly onCreateProject: (input: CreateProjectInput) => Promise<void> | void;
 }
 
 export function NewProjectDialog({ open, onClose, onCreateProject }: NewProjectDialogProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [titleError, setTitleError] = useState<string | undefined>(undefined);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   function resetFields() {
     setTitle("");
     setDescription("");
     setTitleError(undefined);
+    setSubmitError(null);
   }
 
   function handleClose() {
+    if (isSubmitting) {
+      return;
+    }
     resetFields();
     onClose();
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
@@ -38,12 +44,22 @@ export function NewProjectDialog({ open, onClose, onCreateProject }: NewProjectD
       return;
     }
 
-    onCreateProject({
-      title: trimmedTitle,
-      description: description.trim(),
-    });
-    resetFields();
-    onClose();
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      await onCreateProject({
+        title: trimmedTitle,
+        description: description.trim(),
+      });
+      resetFields();
+      onClose();
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Unable to create project on the backend API.";
+      setSubmitError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -51,9 +67,9 @@ export function NewProjectDialog({ open, onClose, onCreateProject }: NewProjectD
       open={open}
       onClose={handleClose}
       title="New Project"
-      description="Create a local draft project in Phase 2 preview state (persisted backend projects arrive in Phase 3)."
+      description="Create a persisted workspace project backed by PostgreSQL."
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-4">
         <Input
           label="Project Title"
           required
@@ -76,12 +92,21 @@ export function NewProjectDialog({ open, onClose, onCreateProject }: NewProjectD
           placeholder="e.g., Breakdown of camera framing and audio workflow"
         />
 
+        {submitError ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-rose-500/40 bg-rose-950/35 px-3 py-2 text-xs text-rose-200"
+          >
+            {submitError}
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-          <Button variant="ghost" size="md" onClick={handleClose}>
+          <Button variant="ghost" size="md" disabled={isSubmitting} onClick={handleClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" size="md">
-            Create Project
+          <Button type="submit" variant="primary" size="md" disabled={isSubmitting}>
+            {isSubmitting ? "Creating..." : "Create Project"}
           </Button>
         </div>
       </form>

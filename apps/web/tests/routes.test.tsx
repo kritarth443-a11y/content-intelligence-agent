@@ -93,14 +93,33 @@ describe("Route pages", () => {
     });
   });
 
-  it("renders UploadPage with Step 3C ingestion preview controls and safeguards", () => {
+  it("renders UploadPage wired to backend projects and ingestion safeguards", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            total: 1,
+            items: [
+              {
+                id: "proj-1",
+                workspace_id: "ws-1",
+                title: "Creator Workflow Walkthrough",
+                description: "Test",
+                video_count: 0,
+                latest_job_status: null,
+                created_at: "2026-12-16T00:00:00Z",
+                updated_at: "2026-12-16T00:00:00Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+
     render(<UploadPage />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Upload Video" })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Phase 2 UI Preview — Backend ingestion connects in Phase 3/i),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Target Project")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Target Project")).toBeInTheDocument();
     expect(screen.getByText("Magic-Byte & ffprobe Check")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View Projects Workspace" })).toHaveAttribute(
       "href",
@@ -108,24 +127,75 @@ describe("Route pages", () => {
     );
   });
 
-  it("renders ProjectsPage with search, status filters, and fixture catalog", () => {
+  it("renders ProjectsPage with search, status filters, and API project list", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            total: 1,
+            items: [
+              {
+                id: "proj-1",
+                workspace_id: "ws-1",
+                title: "Creator Workflow Walkthrough",
+                description: "Live API test project",
+                video_count: 1,
+                latest_job_status: "completed",
+                created_at: "2026-12-16T00:00:00Z",
+                updated_at: "2026-12-16T00:00:00Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+
     render(<ProjectsPage />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
+    expect(await screen.findByText("Creator Workflow Walkthrough")).toBeInTheDocument();
     expect(screen.getByLabelText("Search projects")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New Project" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Upload Video" })).toHaveAttribute("href", "/upload");
-    expect(screen.getByText("Creator Workflow Walkthrough (Fixture)")).toBeInTheDocument();
   });
 
-  it("renders async ProjectDetailPage for known fixtures and safely decodes/sanitizes projectId", async () => {
+  it("renders async ProjectDetailPage from API and safely decodes/sanitizes projectId", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects/proj-1")) {
+        return new Response(
+          JSON.stringify({
+            id: "proj-1",
+            workspace_id: "ws-1",
+            title: "Creator Workflow Walkthrough",
+            description: "Live project detail",
+            video_count: 0,
+            latest_job_status: null,
+            created_at: "2026-12-16T00:00:00Z",
+            updated_at: "2026-12-16T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/v1/projects/proj-1/videos")) {
+        return new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ error: { code: "not_found", message: "Not found" } }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
     const knownElement = await ProjectDetailPage({
       params: Promise.resolve({ projectId: "proj-1" }),
     });
     const { unmount: unmountKnown } = render(knownElement);
 
     expect(screen.getByRole("heading", { level: 1, name: "Project proj-1" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Pipeline Stage Progress" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Pipeline Stage Progress" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Extracted Video Metadata" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Recent Job Events Log" })).toBeInTheDocument();
     unmountKnown();
@@ -136,9 +206,7 @@ describe("Route pages", () => {
     const { unmount } = render(validElement);
 
     expect(screen.getByRole("heading", { level: 1, name: "Project proj-123" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Project not found in controlled dev fixtures" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Project not found" })).toBeInTheDocument();
     unmount();
 
     // Malformed percent sequence and control characters must not throw and must be sanitized

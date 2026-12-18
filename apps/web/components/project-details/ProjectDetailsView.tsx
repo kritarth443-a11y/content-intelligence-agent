@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDevPreview } from "@/components/shell/DevPreviewContext";
 import {
   Button,
@@ -18,84 +18,126 @@ import {
   SuccessBanner,
 } from "@/components/ui";
 import {
-  formatDurationMs,
-  formatFileSizeBytes,
-  getProjectFixturesBundle,
-} from "@/lib/dev-fixtures";
-import type { JobStatus, PipelineStepStage, ProcessingJob } from "@/lib/types/domain";
+  ApiClientError,
+  getJob,
+  getProject,
+  listJobEvents,
+  listProjectVideos,
+  retryJob,
+  type ApiJobEvent,
+  type ApiProcessingJob,
+  type ApiProject,
+  type ApiVideo,
+  type BackendPipelineJobStatus,
+} from "@/lib/api-client";
+import { formatDurationMs, formatFileSizeBytes, formatUtcTimestamp } from "@/lib/format";
 
 export interface ProjectDetailsViewProps {
   readonly projectId: string;
+  readonly initialJobId?: string;
 }
 
-const JOB_STATUS_BADGE_CLASSES: Record<JobStatus | "DRAFT", string> = {
-  COMPLETED: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-  PROCESSING: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  VALIDATING: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  PENDING: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-  FAILED: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-  CANCELLED: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
-  DRAFT: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
-};
-
-const EVENT_STAGE_BADGE_CLASSES: Record<PipelineStepStage, string> = {
-  uploaded: "border-zinc-700 bg-zinc-800/80 text-zinc-200",
-  queued: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-  processing: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  completed: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-  failed: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-};
+const POLL_INTERVAL_MS = 2500;
 
 const PIPELINE_STEPS: ReadonlyArray<{
   readonly key: "uploaded" | "queued" | "processing" | "completed";
   readonly label: string;
   readonly description: string;
 }> = [
-  { key: "uploaded", label: "Uploaded", description: "Source media registered" },
+  { key: "uploaded", label: "Uploaded", description: "Source media stored" },
   { key: "queued", label: "Queued", description: "Validation & worker dispatch" },
-  { key: "processing", label: "Processing", description: "Audio, transcript & scoring" },
-  { key: "completed", label: "Completed", description: "Ready for creator review" },
+  { key: "processing", label: "Processing", description: "ffprobe inspection & pipeline" },
+  { key: "completed", label: "Completed", description: "Metadata ready" },
 ];
 
 type StepVisualState = "done" | "active" | "failed" | "upcoming";
 
-function resolvePipelineStepStates(
-  job: ProcessingJob | undefined,
-): Record<"uploaded" | "queued" | "processing" | "completed", StepVisualState> {
-  if (!job) {
-    return {
-      uploaded: "upcoming",
-      queued: "upcoming",
-      processing: "upcoming",
-      completed: "upcoming",
-    };
-  }
+function isPipelineActive(status: string | null | undefined): boolean {
+  return (
+    status === "uploaded" ||
+    status === "queued" ||
+    status === "processing" ||
+    status === "retrying"
+  );
+}
 
-  switch (job.status) {
-    case "COMPLETED":
+function getStatusBadgeClasses(status: BackendPipelineJobStatus | "draft"): string {
+  switch (status) {
+    case "completed":
+      return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+    case "processing":
+    case "retrying":
+      return "border-sky-500/40 bg-sky-500/15 text-sky-300";
+    case "queued":
+    case "uploaded":
+      return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+    case "failed":
+      return "border-rose-500/40 bg-rose-500/15 text-rose-300";
+    case "cancelled":
+    case "draft":
+      return "border-zinc-700 bg-zinc-800/80 text-zinc-300";
+  }
+}
+
+function getEventBadgeClasses(status: BackendPipelineJobStatus): string {
+  switch (status) {
+    case "completed":
+      return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+    case "processing":
+    case "retrying":
+      return "border-sky-500/40 bg-sky-500/15 text-sky-300";
+    case "queued":
+    case "uploaded":
+      return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+    case "failed":
+      return "border-rose-500/40 bg-rose-500/15 text-rose-300";
+    case "cancelled":
+      return "border-zinc-700 bg-zinc-800/80 text-zinc-300";
+  }
+}
+
+function resolvePipelineStepStates(
+  status: BackendPipelineJobStatus | "draft",
+): Record<"uploaded" | "queued" | "processing" | "completed", StepVisualState> {
+  switch (status) {
+    case "draft":
       return {
-        uploaded: "done",
-        queued: "done",
-        processing: "done",
-        completed: "done",
-      };
-    case "PROCESSING":
-    case "VALIDATING":
-      return {
-        uploaded: "done",
-        queued: "done",
-        processing: "active",
+        uploaded: "upcoming",
+        queued: "upcoming",
+        processing: "upcoming",
         completed: "upcoming",
       };
-    case "PENDING":
+    case "uploaded":
+      return {
+        uploaded: "done",
+        queued: "upcoming",
+        processing: "upcoming",
+        completed: "upcoming",
+      };
+    case "queued":
       return {
         uploaded: "done",
         queued: "active",
         processing: "upcoming",
         completed: "upcoming",
       };
-    case "FAILED":
-    case "CANCELLED":
+    case "processing":
+    case "retrying":
+      return {
+        uploaded: "done",
+        queued: "done",
+        processing: "active",
+        completed: "upcoming",
+      };
+    case "completed":
+      return {
+        uploaded: "done",
+        queued: "done",
+        processing: "done",
+        completed: "done",
+      };
+    case "failed":
+    case "cancelled":
       return {
         uploaded: "done",
         queued: "done",
@@ -103,14 +145,6 @@ function resolvePipelineStepStates(
         completed: "upcoming",
       };
   }
-}
-
-function formatUtcTimestamp(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) {
-    return iso;
-  }
-  return parsed.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -143,16 +177,144 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   return false;
 }
 
-export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
+export function ProjectDetailsView({ projectId, initialJobId }: ProjectDetailsViewProps) {
   const { previewState, resetPreviewState } = useDevPreview();
+
+  const [project, setProject] = useState<ApiProject | null>(null);
+  const [videos, setVideos] = useState<ReadonlyArray<ApiVideo>>([]);
+  const [job, setJob] = useState<ApiProcessingJob | null>(null);
+  const [jobEvents, setJobEvents] = useState<ReadonlyArray<ApiJobEvent>>([]);
+  const [trackedJobId, setTrackedJobId] = useState<string | undefined>(initialJobId);
+
+  const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [isRetrying, setIsRetrying] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
 
-  const bundle = getProjectFixturesBundle(projectId);
-  const project = bundle.project;
-  const asset = bundle.asset;
-  const job = bundle.job;
-  const statusKey: JobStatus | "DRAFT" = project?.activeJobStatus ?? "DRAFT";
+  const trackedJobIdRef = useRef<string | undefined>(initialJobId);
+
+  useEffect(() => {
+    trackedJobIdRef.current = trackedJobId;
+  }, [trackedJobId]);
+
+  useEffect(() => {
+    setTrackedJobId(initialJobId);
+    trackedJobIdRef.current = initialJobId;
+  }, [initialJobId, projectId]);
+
+  const loadWorkspace = useCallback(
+    async (options?: { readonly silent?: boolean; readonly signal?: AbortSignal }) => {
+      if (!options?.silent) {
+        setLoadStatus("loading");
+        setNotFound(false);
+        setLoadError(null);
+      }
+
+      try {
+        const [projectRes, videosRes] = await Promise.all([
+          getProject(projectId, options?.signal),
+          listProjectVideos(projectId, options?.signal),
+        ]);
+
+        setProject(projectRes);
+        setVideos(videosRes.items);
+
+        const jobIdToFetch = trackedJobIdRef.current;
+        if (jobIdToFetch) {
+          try {
+            const [jobRes, eventsRes] = await Promise.all([
+              getJob(jobIdToFetch, options?.signal),
+              listJobEvents(jobIdToFetch, options?.signal),
+            ]);
+            setJob(jobRes);
+            setJobEvents(eventsRes.length > 0 ? eventsRes : jobRes.events);
+          } catch (jobErr) {
+            if (jobErr instanceof Error && jobErr.name === "AbortError") {
+              return;
+            }
+            if (!(jobErr instanceof ApiClientError && jobErr.statusCode === 404)) {
+              throw jobErr;
+            }
+          }
+        } else {
+          setJob(null);
+          setJobEvents([]);
+        }
+
+        setNotFound(false);
+        setLoadError(null);
+        setLoadStatus("ready");
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        if (err instanceof ApiClientError && err.statusCode === 404) {
+          setProject(null);
+          setVideos([]);
+          setJob(null);
+          setJobEvents([]);
+          setNotFound(true);
+          setLoadStatus("ready");
+          return;
+        }
+        if (!options?.silent) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load project details from the backend API.",
+          );
+          setLoadStatus("error");
+        }
+      }
+    },
+    [projectId],
+  );
+
+  useEffect(() => {
+    if (previewState !== "populated") {
+      return;
+    }
+    const controller = new AbortController();
+    void loadWorkspace({ signal: controller.signal });
+    return () => {
+      controller.abort();
+    };
+  }, [loadWorkspace, previewState]);
+
+  const primaryVideo = videos[0] ?? null;
+  const effectiveStatus: BackendPipelineJobStatus | "draft" =
+    job?.status ?? project?.latest_job_status ?? primaryVideo?.status ?? "draft";
+  const shouldPoll =
+    previewState === "populated" &&
+    loadStatus === "ready" &&
+    !notFound &&
+    project !== null &&
+    (isPipelineActive(job?.status) ||
+      isPipelineActive(project.latest_job_status) ||
+      isPipelineActive(primaryVideo?.status));
+
+  useEffect(() => {
+    if (!shouldPoll) {
+      return;
+    }
+
+    let cancelled = false;
+    const pollController = new AbortController();
+    const timer = window.setInterval(() => {
+      if (!cancelled) {
+        void loadWorkspace({ silent: true, signal: pollController.signal });
+      }
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      pollController.abort();
+    };
+  }, [loadWorkspace, shouldPoll]);
 
   async function handleCopyProjectId() {
     setClipboardNotice(null);
@@ -167,9 +329,25 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
     }
   }
 
-  function handleRetryPreview() {
+  async function handleRetryFailedJob() {
+    if (!job) {
+      return;
+    }
+    setIsRetrying(true);
     setClipboardNotice(null);
-    setBannerMessage("Preview retry queued — connects to ARQ in Phase 3/4");
+    try {
+      const retried = await retryJob(job.id);
+      setJob(retried);
+      setJobEvents(retried.events);
+      setBannerMessage(`Retry queued for job ${retried.id} (attempt ${retried.attempt}).`);
+      void loadWorkspace({ silent: true });
+    } catch (err) {
+      setClipboardNotice(
+        err instanceof Error ? err.message : "Failed to re-enqueue background processing job.",
+      );
+    } finally {
+      setIsRetrying(false);
+    }
   }
 
   const headerBlock = (
@@ -179,17 +357,19 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
           <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
             Project Workspace
           </p>
-          <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-            Controlled Dev Fixture
-          </span>
           {project ? (
             <span
               className={[
-                "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                JOB_STATUS_BADGE_CLASSES[statusKey],
+                "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase",
+                getStatusBadgeClasses(effectiveStatus),
               ].join(" ")}
             >
-              {statusKey}
+              {effectiveStatus}
+            </span>
+          ) : null}
+          {shouldPoll ? (
+            <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+              Live Polling
             </span>
           ) : null}
         </div>
@@ -199,7 +379,9 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
         {project ? (
           <div className="space-y-1">
             <p className="text-base font-medium text-zinc-200">{project.title}</p>
-            <p className="text-sm text-zinc-400">{project.description}</p>
+            <p className="text-sm text-zinc-400">
+              {project.description || "No description provided."}
+            </p>
           </div>
         ) : (
           <p className="text-sm text-zinc-400">
@@ -217,9 +399,15 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
         >
           Copy Project ID
         </Button>
-        {project?.activeJobStatus === "FAILED" ? (
-          <Button type="button" variant="danger" size="sm" onClick={handleRetryPreview}>
-            Retry Failed Job (Preview)
+        {job && (job.status === "failed" || job.status === "cancelled") ? (
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            disabled={isRetrying}
+            onClick={() => void handleRetryFailedJob()}
+          >
+            {isRetrying ? "Retrying Job..." : "Retry Failed Job"}
           </Button>
         ) : null}
         <ButtonLink href="/projects" variant="secondary" size="sm">
@@ -232,7 +420,7 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
     </div>
   );
 
-  if (previewState === "loading") {
+  if (previewState === "loading" || (previewState === "populated" && loadStatus === "loading")) {
     return (
       <div className="space-y-6">
         {headerBlock}
@@ -251,9 +439,25 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
         {headerBlock}
         <ErrorState
           title="Unable to load project workspace"
-          message="Simulated Phase 2 error state. Retry to restore controlled fixture workspace data."
+          message="Simulated Phase 2 error state. Retry to restore live workspace data."
           onRetry={resetPreviewState}
           retryLabel="Restore Preview"
+        />
+      </div>
+    );
+  }
+
+  if (previewState === "populated" && loadStatus === "error") {
+    return (
+      <div className="space-y-6">
+        {headerBlock}
+        <ErrorState
+          title="Unable to load project workspace"
+          message={
+            loadError ?? "Failed to fetch project workspace from the backend API. Check readiness."
+          }
+          onRetry={() => void loadWorkspace()}
+          retryLabel="Retry"
         />
       </div>
     );
@@ -269,7 +473,7 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
           action={
             <>
               <Button type="button" variant="secondary" onClick={resetPreviewState}>
-                Restore Fixture Data
+                Restore Live Workspace
               </Button>
               <ButtonLink href="/projects" variant="primary">
                 Return to Projects
@@ -281,7 +485,7 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
     );
   }
 
-  if (!project) {
+  if (notFound || !project) {
     return (
       <div className="space-y-6">
         {headerBlock}
@@ -296,15 +500,15 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
           />
         ) : null}
         <EmptyState
-          title="Project not found in controlled dev fixtures"
-          description={`No fixture project matches ID "${projectId}". Live project persistence and backend lookup connect in Phase 3.`}
+          title="Project not found"
+          description={`No project matches ID "${projectId}". Verify the project link or return to your workspace list.`}
           action={
             <>
               <ButtonLink href="/projects" variant="secondary">
                 Return to Projects
               </ButtonLink>
-              <ButtonLink href="/projects/proj-1" variant="primary">
-                Open Sample Project (proj-1)
+              <ButtonLink href="/upload" variant="primary">
+                Upload New Video
               </ButtonLink>
             </>
           }
@@ -313,8 +517,11 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
     );
   }
 
-  const stepStates = resolvePipelineStepStates(job);
-  const metadata = asset?.metadata ?? null;
+  const stepStates = resolvePipelineStepStates(effectiveStatus);
+  const metadata = primaryVideo?.metadata ?? null;
+  const hasExtractedVideoMetadata =
+    metadata !== null &&
+    (metadata.duration_ms !== null || metadata.width !== null || metadata.video_codec !== null);
   const encodedProjectId = encodeURIComponent(project.id);
 
   return (
@@ -364,7 +571,7 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
             <div>
               <CardTitle as="h2">Pipeline Stage Progress</CardTitle>
               <CardDescription>
-                Ordered execution checkpoints from source upload through explainable clip scoring.
+                Live execution checkpoints from source upload through ffprobe container validation.
               </CardDescription>
             </div>
             {job ? (
@@ -426,18 +633,27 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
             })}
           </ol>
 
-          {job?.errorDetail ? (
+          {job?.error_detail ? (
             <div className="mt-4">
               <Notification
                 variant="error"
-                title={job.message ?? "Processing error"}
-                message={job.errorDetail}
+                title={job.error_code ? `Processing error (${job.error_code})` : "Processing error"}
+                message={job.error_detail}
               />
             </div>
-          ) : job?.message ? (
+          ) : job?.stage ? (
             <p className="mt-4 text-xs text-zinc-400">
-              Current stage ({job.stage}): <span className="text-zinc-200">{job.message}</span>
+              Current stage: <span className="font-mono text-zinc-200">{job.stage}</span> ·{" "}
+              Attempt {job.attempt} of {job.max_attempts}
             </p>
+          ) : primaryVideo?.error_message ? (
+            <div className="mt-4">
+              <Notification
+                variant="error"
+                title="Video processing failed"
+                message={primaryVideo.error_message}
+              />
+            </div>
           ) : null}
         </CardContent>
       </Card>
@@ -447,56 +663,87 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
           <CardHeader>
             <CardTitle as="h2">Extracted Video Metadata</CardTitle>
             <CardDescription>
-              {asset
-                ? `${asset.originalFilename} (${asset.mimeType})`
-                : "Source media container details"}
+              {primaryVideo
+                ? `${primaryVideo.original_filename} (${primaryVideo.content_type})`
+                : "No source video registered for this project yet"}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {metadata ? (
+            {!primaryVideo ? (
+              <EmptyState
+                title="No video uploaded yet"
+                description="Upload a source recording to populate technical container metadata and dispatch worker inspection."
+                action={
+                  <ButtonLink href="/upload" variant="primary" size="sm">
+                    Upload Video
+                  </ButtonLink>
+                }
+              />
+            ) : hasExtractedVideoMetadata && metadata ? (
               <dl className="divide-y divide-zinc-800 text-sm">
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-zinc-400">Duration</dt>
                   <dd className="font-mono text-zinc-100">
-                    {formatDurationMs(metadata.durationMs)}
+                    {metadata.duration_ms !== null ? formatDurationMs(metadata.duration_ms) : "—"}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-zinc-400">Resolution</dt>
                   <dd className="font-mono text-zinc-100">
-                    {metadata.width} × {metadata.height} ({metadata.aspectRatio})
+                    {metadata.width !== null && metadata.height !== null
+                      ? `${metadata.width} × ${metadata.height}${metadata.aspect_ratio ? ` (${metadata.aspect_ratio})` : ""}`
+                      : "—"}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-zinc-400">Frame Rate (FPS)</dt>
-                  <dd className="font-mono text-zinc-100">{metadata.fps} fps</dd>
+                  <dd className="font-mono text-zinc-100">
+                    {metadata.fps !== null ? `${metadata.fps} fps` : "—"}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-zinc-400">Video Codec</dt>
-                  <dd className="font-mono uppercase text-zinc-100">{metadata.codec}</dd>
+                  <dd className="font-mono uppercase text-zinc-100">
+                    {metadata.video_codec ?? "—"}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-zinc-400">Audio Codec &amp; Channels</dt>
+                  <dt className="text-zinc-400">Audio Stream</dt>
                   <dd className="font-mono text-zinc-100">
-                    {metadata.audioCodec.toUpperCase()} · {metadata.audioChannels} ch
+                    {metadata.has_audio === false
+                      ? "No audio track"
+                      : metadata.audio_codec
+                        ? `${metadata.audio_codec.toUpperCase()} · ${metadata.audio_channels ?? "?"} ch${metadata.audio_sample_rate ? ` · ${metadata.audio_sample_rate} Hz` : ""}`
+                        : "—"}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-zinc-400">Bitrate</dt>
-                  <dd className="font-mono text-zinc-100">{metadata.bitrateKbps} kbps</dd>
+                  <dd className="font-mono text-zinc-100">
+                    {metadata.bitrate_kbps !== null ? `${metadata.bitrate_kbps} kbps` : "—"}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-zinc-400">File Size</dt>
                   <dd className="font-mono text-zinc-100">
-                    {formatFileSizeBytes(metadata.fileSizeBytes)}
+                    {formatFileSizeBytes(primaryVideo.file_size_bytes)}
                   </dd>
                 </div>
               </dl>
+            ) : isPipelineActive(primaryVideo.status) ? (
+              <Notification
+                variant="info"
+                title="Metadata extraction queued"
+                message="ffprobe inspection is currently pending or running on the ARQ worker. This view refreshes automatically."
+              />
             ) : (
               <Notification
                 variant="warning"
                 title="Video metadata unavailable"
-                message="ffprobe metadata could not be extracted for this asset because container validation failed."
+                message={
+                  primaryVideo.error_message ??
+                  "ffprobe metadata could not be extracted for this asset."
+                }
               />
             )}
           </CardContent>
@@ -506,13 +753,15 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
           <CardHeader>
             <CardTitle as="h2">Recent Job Events Log</CardTitle>
             <CardDescription>
-              Chronological stage checkpoints recorded for this project&apos;s processing job.
+              {job
+                ? `Chronological stage checkpoints recorded for job ${job.id}.`
+                : "Pass ?job=<job_id> or launch from Upload to inspect detailed stage events."}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {bundle.jobEvents.length > 0 ? (
+            {jobEvents.length > 0 ? (
               <ol className="space-y-3">
-                {bundle.jobEvents.map((event) => (
+                {jobEvents.map((event) => (
                   <li
                     key={event.id}
                     className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5"
@@ -522,18 +771,18 @@ export function ProjectDetailsView({ projectId }: ProjectDetailsViewProps) {
                         <span
                           className={[
                             "rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase",
-                            EVENT_STAGE_BADGE_CLASSES[event.stage],
+                            getEventBadgeClasses(event.status),
                           ].join(" ")}
                         >
-                          {event.stage}
+                          {event.status}
                         </span>
-                        <span className="text-sm font-medium text-zinc-100">{event.label}</span>
+                        <span className="text-sm font-medium text-zinc-100">{event.stage}</span>
                       </div>
-                      <time dateTime={event.timestamp} className="font-mono text-xs text-zinc-400">
-                        {formatUtcTimestamp(event.timestamp)}
+                      <time dateTime={event.created_at} className="font-mono text-xs text-zinc-400">
+                        {formatUtcTimestamp(event.created_at)}
                       </time>
                     </div>
-                    <p className="mt-1.5 text-xs text-zinc-400">{event.detail}</p>
+                    <p className="mt-1.5 text-xs text-zinc-400">{event.message}</p>
                   </li>
                 ))}
               </ol>

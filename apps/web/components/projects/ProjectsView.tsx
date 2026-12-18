@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDevPreview } from "@/components/shell/DevPreviewContext";
 import {
   Button,
@@ -18,8 +18,13 @@ import {
   LoadingState,
   SuccessBanner,
 } from "@/components/ui";
-import { DEV_FIXTURE_PROJECTS } from "@/lib/dev-fixtures";
-import type { JobStatus, Project } from "@/lib/types/domain";
+import {
+  createProject,
+  listProjects,
+  type ApiProject,
+  type BackendPipelineJobStatus,
+} from "@/lib/api-client";
+import { formatUtcDate } from "@/lib/format";
 import { NewProjectDialog, type CreateProjectInput } from "./NewProjectDialog";
 
 type ProjectStatusFilter = "all" | "completed" | "processing" | "failed";
@@ -34,60 +39,86 @@ const STATUS_FILTERS: ReadonlyArray<{
   { value: "failed", label: "Failed" },
 ];
 
-function matchesStatusFilter(status: JobStatus | undefined, filter: ProjectStatusFilter): boolean {
+function matchesStatusFilter(
+  status: BackendPipelineJobStatus | null,
+  filter: ProjectStatusFilter,
+): boolean {
   switch (filter) {
     case "all":
       return true;
     case "completed":
-      return status === "COMPLETED";
+      return status === "completed";
     case "processing":
-      return status === "PENDING" || status === "VALIDATING" || status === "PROCESSING";
+      return (
+        status === "uploaded" ||
+        status === "queued" ||
+        status === "processing" ||
+        status === "retrying"
+      );
     case "failed":
-      return status === "FAILED" || status === "CANCELLED";
+      return status === "failed" || status === "cancelled";
   }
 }
 
-function getStatusBadgeClass(status: JobStatus | undefined): string {
+function getStatusBadgeClass(status: BackendPipelineJobStatus | null): string {
   switch (status) {
-    case "COMPLETED":
+    case "completed":
       return "border-emerald-500/30 bg-emerald-500/15 text-emerald-300";
-    case "PROCESSING":
-    case "VALIDATING":
-    case "PENDING":
+    case "uploaded":
+    case "queued":
+    case "processing":
+    case "retrying":
       return "border-sky-500/30 bg-sky-500/15 text-sky-300";
-    case "FAILED":
-    case "CANCELLED":
+    case "failed":
+    case "cancelled":
       return "border-rose-500/30 bg-rose-500/15 text-rose-300";
     default:
       return "border-zinc-700 bg-zinc-800/80 text-zinc-300";
   }
 }
 
-function formatUtcDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 export function ProjectsView() {
   const { previewState, resetPreviewState } = useDevPreview();
-  const [projects, setProjects] = useState<ReadonlyArray<Project>>(() => [...DEV_FIXTURE_PROJECTS]);
+  const [projects, setProjects] = useState<ReadonlyArray<ApiProject>>([]);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [createdBannerMessage, setCreatedBannerMessage] = useState<string | null>(null);
 
+  const fetchProjects = useCallback(async (signal?: AbortSignal) => {
+    setLoadStatus("loading");
+    setLoadError(null);
+    try {
+      const response = await listProjects(undefined, signal);
+      setProjects(response.items);
+      setLoadStatus("ready");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : "Unable to load projects from the backend API.";
+      setLoadError(message);
+      setLoadStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (previewState !== "populated") {
+      return;
+    }
+    const controller = new AbortController();
+    void fetchProjects(controller.signal);
+    return () => controller.abort();
+  }, [fetchProjects, previewState]);
+
   const filteredProjects = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
     return projects.filter((project) => {
-      if (!matchesStatusFilter(project.activeJobStatus, statusFilter)) {
+      if (!matchesStatusFilter(project.latest_job_status, statusFilter)) {
         return false;
       }
       if (normalizedQuery.length === 0) {
@@ -100,33 +131,34 @@ export function ProjectsView() {
     });
   }, [projects, searchQuery, statusFilter]);
 
-  function handleCreateProject(input: CreateProjectInput) {
-    const nowIso = new Date().toISOString();
-    const newId = `proj-draft-${projects.length + 1}`;
-    const newProject: Project = {
-      id: newId,
+  async function handleCreateProject(input: CreateProjectInput) {
+    const created = await createProject({
       title: input.title,
-      description:
-        input.description ||
-        "Draft workspace project created in Phase 2 preview (upload a video to start processing).",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      assetCount: 0,
-      activeJobStatus: undefined,
-    };
-
-    setProjects((prev) => [newProject, ...prev]);
+      description: input.description,
+    });
+    setProjects((prev) => [created, ...prev]);
+    setLoadStatus("ready");
+    setLoadError(null);
     setStatusFilter("all");
     setSearchQuery("");
-    setCreatedBannerMessage(
-      `Created draft project "${newProject.title}" (Phase 2 preview — persisted creation connects in Phase 3).`,
-    );
+    setCreatedBannerMessage(`Created project "${created.title}".`);
   }
 
   function handleClearFilters() {
     setSearchQuery("");
     setStatusFilter("all");
   }
+
+  const effectiveView =
+    previewState !== "populated"
+      ? previewState
+      : loadStatus === "loading"
+        ? "loading"
+        : loadStatus === "error"
+          ? "error"
+          : projects.length === 0
+            ? "empty"
+            : "populated";
 
   return (
     <div className="space-y-6">
@@ -153,29 +185,39 @@ export function ProjectsView() {
 
       {createdBannerMessage ? (
         <SuccessBanner
-          title="Project Created (Preview)"
+          title="Project Created"
           message={createdBannerMessage}
           onDismiss={() => setCreatedBannerMessage(null)}
         />
       ) : null}
 
-      {previewState === "loading" ? (
+      {effectiveView === "loading" ? (
         <LoadingState variant="skeleton" rows={5} label="Loading workspace projects..." />
       ) : null}
 
-      {previewState === "error" ? (
+      {effectiveView === "error" ? (
         <ErrorState
           title="Unable to load projects"
-          message="Simulated preview error while fetching project fixtures. Retry to restore the project catalog."
-          onRetry={resetPreviewState}
-          retryLabel="Restore Projects"
+          message={
+            previewState === "error"
+              ? "Simulated preview error while fetching projects. Retry to restore the project catalog."
+              : (loadError ?? "Backend API is unreachable. Confirm FastAPI is running and retry.")
+          }
+          onRetry={() => {
+            if (previewState === "error") {
+              resetPreviewState();
+            } else {
+              void fetchProjects();
+            }
+          }}
+          retryLabel={previewState === "error" ? "Restore Projects" : "Retry"}
         />
       ) : null}
 
-      {previewState === "empty" ? (
+      {effectiveView === "empty" ? (
         <EmptyState
           title="No projects in this workspace yet"
-          description="Create a new draft project or upload a recording to begin generating transcripts and clip candidates."
+          description="Create a new project or upload a recording to begin extracting metadata, transcripts, and clip candidates."
           action={
             <>
               <Button variant="primary" size="md" onClick={() => setDialogOpen(true)}>
@@ -189,7 +231,7 @@ export function ProjectsView() {
         />
       ) : null}
 
-      {previewState === "populated" ? (
+      {effectiveView === "populated" ? (
         <div className="space-y-5">
           <Card padding="sm">
             <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -246,8 +288,10 @@ export function ProjectsView() {
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {filteredProjects.map((project) => {
-                const statusBadge = project.activeJobStatus ?? "DRAFT";
-                const isCompleted = project.activeJobStatus === "COMPLETED";
+                const statusBadge = project.latest_job_status
+                  ? project.latest_job_status.toUpperCase()
+                  : "DRAFT";
+                const isCompleted = project.latest_job_status === "completed";
 
                 return (
                   <Card key={project.id} interactive className="flex flex-col justify-between">
@@ -256,19 +300,21 @@ export function ProjectsView() {
                         <div className="flex items-start justify-between gap-3">
                           <CardTitle as="h2" className="text-base">
                             <Link
-                              href={`/projects/${project.id}`}
-                              className="transition-colors hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
+                              href={`/projects/${encodeURIComponent(project.id)}`}
+                              className="rounded transition-colors hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                             >
                               {project.title}
                             </Link>
                           </CardTitle>
                           <span
-                            className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(project.activeJobStatus)}`}
+                            className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(project.latest_job_status)}`}
                           >
                             {statusBadge}
                           </span>
                         </div>
-                        <CardDescription>{project.description}</CardDescription>
+                        <CardDescription>
+                          {project.description || "No description provided."}
+                        </CardDescription>
                       </CardHeader>
 
                       <CardContent>
@@ -276,13 +322,13 @@ export function ProjectsView() {
                           <div>
                             <dt className="inline text-zinc-500">Videos: </dt>
                             <dd className="inline font-medium text-zinc-200">
-                              {project.assetCount}
+                              {project.video_count}
                             </dd>
                           </div>
                           <div>
                             <dt className="inline text-zinc-500">Updated: </dt>
                             <dd className="inline font-medium text-zinc-200">
-                              {formatUtcDate(project.updatedAt)}
+                              {formatUtcDate(project.updated_at)}
                             </dd>
                           </div>
                         </dl>
@@ -290,20 +336,24 @@ export function ProjectsView() {
                     </div>
 
                     <CardFooter className="flex-wrap">
-                      <ButtonLink href={`/projects/${project.id}`} variant="secondary" size="sm">
+                      <ButtonLink
+                        href={`/projects/${encodeURIComponent(project.id)}`}
+                        variant="secondary"
+                        size="sm"
+                      >
                         Open Details
                       </ButtonLink>
                       {isCompleted ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <ButtonLink
-                            href={`/analysis?project=${project.id}`}
+                            href={`/analysis?project=${encodeURIComponent(project.id)}`}
                             variant="ghost"
                             size="sm"
                           >
                             Analysis
                           </ButtonLink>
                           <ButtonLink
-                            href={`/clips?project=${project.id}`}
+                            href={`/clips?project=${encodeURIComponent(project.id)}`}
                             variant="primary"
                             size="sm"
                           >

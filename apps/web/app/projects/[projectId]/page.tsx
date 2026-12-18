@@ -2,26 +2,31 @@ import { ProjectDetailsView } from "@/components/project-details";
 
 export interface ProjectDetailPageProps {
   params: Promise<{ projectId: string }>;
+  searchParams?: Promise<{ job?: string }>;
 }
 
-function sanitizeProjectId(rawProjectId: string): string {
-  let decoded = rawProjectId;
+function sanitizeToken(rawValue: string | undefined): string {
+  if (!rawValue) {
+    return "";
+  }
+  let decoded = rawValue;
   try {
-    decoded = decodeURIComponent(rawProjectId);
+    decoded = decodeURIComponent(rawValue);
   } catch {
-    decoded = rawProjectId;
+    decoded = rawValue;
   }
 
-  const stripped = decoded.replace(/[\u0000-\u001F\u007F]/g, "").trim();
-  if (!stripped) {
-    return "unknown-project";
-  }
-  return stripped.slice(0, 64);
+  return decoded.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 64);
 }
 
-export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
+export default async function ProjectDetailPage({
+  params,
+  searchParams,
+}: ProjectDetailPageProps) {
   const { projectId } = await params;
-  const safeProjectId = sanitizeProjectId(projectId);
+  const resolvedSearch = searchParams ? await searchParams : undefined;
+  const safeProjectId = sanitizeToken(projectId) || "unknown-project";
+  const safeJobId = sanitizeToken(resolvedSearch?.job) || undefined;
 
-  return <ProjectDetailsView projectId={safeProjectId} />;
+  return <ProjectDetailsView projectId={safeProjectId} initialJobId={safeJobId} />;
 }

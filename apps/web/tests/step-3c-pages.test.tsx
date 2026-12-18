@@ -52,8 +52,63 @@ function makeSizedFile(name: string, type: string, sizeBytes: number): File {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function makeApiProject(overrides?: Partial<{
+  id: string;
+  title: string;
+  description: string;
+  video_count: number;
+  latest_job_status: "uploaded" | "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying" | null;
+}>) {
+  return {
+    id: overrides?.id ?? "proj-1",
+    workspace_id: "ws-1",
+    title: overrides?.title ?? "Creator Workflow Walkthrough",
+    description: overrides?.description ?? "Long-form studio walkthrough recording.",
+    video_count: overrides?.video_count ?? 1,
+    latest_job_status:
+      overrides?.latest_job_status === undefined ? "completed" : overrides.latest_job_status,
+    created_at: "2026-12-16T00:00:00Z",
+    updated_at: "2026-12-16T01:00:00Z",
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const SAMPLE_API_PROJECTS = [
+  makeApiProject({
+    id: "proj-1",
+    title: "Creator Workflow Walkthrough",
+    description: "Long-form studio lighting walkthrough.",
+    latest_job_status: "completed",
+  }),
+  makeApiProject({
+    id: "proj-2",
+    title: "Q4 Product Architecture Deep Dive",
+    description: "Architecture breakdown for backend pipelines.",
+    latest_job_status: "completed",
+  }),
+  makeApiProject({
+    id: "proj-3",
+    title: "Podcast Episode 42: Creator Economics",
+    description: "Multi-speaker interview recording.",
+    latest_job_status: "processing",
+  }),
+  makeApiProject({
+    id: "proj-4",
+    title: "Field Camera Raw Capture 09",
+    description: "Corrupted container failure test.",
+    latest_job_status: "failed",
+  }),
+];
 
 describe("Step 3C DashboardView", () => {
   it("renders 4 summary metric cards, Recent Projects, Recent Activity, Failed Jobs alert with retry banner, Quick Upload CTA, and live HealthStatusCard", async () => {
@@ -155,18 +210,38 @@ describe("Step 3C DashboardView", () => {
 });
 
 describe("Step 3C UploadView", () => {
-  it("supports project selector and inline new project creation with validation", () => {
+  it("loads projects from API and supports inline project creation via POST /api/v1/projects", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects") && (!init?.method || init.method === "GET")) {
+        return jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 2), total: 2 });
+      }
+      if (url.endsWith("/api/v1/projects") && init?.method === "POST") {
+        return jsonResponse(
+          makeApiProject({
+            id: "proj-new-14",
+            title: "Studio Episode 14",
+            description: "Inline upload staging test",
+            video_count: 0,
+            latest_job_status: null,
+          }),
+          201,
+        );
+      }
+      return jsonResponse({ error: { code: "not_found", message: "Not found" } }, 404);
+    });
+
     render(
       <DevPreviewProvider initialState="populated">
         <UploadView />
       </DevPreviewProvider>,
     );
 
-    const select = screen.getByLabelText("Target Project") as HTMLSelectElement;
+    const select = (await screen.findByLabelText("Target Project")) as HTMLSelectElement;
     expect(select.value).toBe("proj-1");
 
     fireEvent.click(screen.getByRole("button", { name: "Create new project" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add Project to Selector" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create and Select Project" }));
     expect(screen.getByText("Project title is required.")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/New Project Title/i), {
@@ -175,10 +250,16 @@ describe("Step 3C UploadView", () => {
     fireEvent.change(screen.getByLabelText(/Project Description/i), {
       target: { value: "Inline upload staging test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add Project to Selector" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create and Select Project" }));
 
-    expect(screen.getByRole("option", { name: "Studio Episode 14" })).toBeInTheDocument();
-    expect(select.selectedOptions[0]?.text).toBe("Studio Episode 14");
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "Studio Episode 14" })).toBeInTheDocument();
+    });
+    expect(select.value).toBe("proj-new-14");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/projects"),
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it.each([
@@ -186,23 +267,25 @@ describe("Step 3C UploadView", () => {
     { name: "clip-b.mov", mime: "video/quicktime" },
     { name: "clip-c.mkv", mime: "video/x-matroska" },
     { name: "clip-d.webm", mime: "video/webm" },
-  ])("accepts valid video format $name ($mime)", ({ name, mime }) => {
+  ])("accepts valid video format $name ($mime)", async ({ name, mime }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 }),
+    );
+
     render(
       <DevPreviewProvider initialState="populated">
         <UploadView />
       </DevPreviewProvider>,
     );
 
-    const fileInput = screen.getByLabelText("Choose Video File") as HTMLInputElement;
+    const fileInput = (await screen.findByLabelText("Choose Video File")) as HTMLInputElement;
     const validFile = makeSizedFile(name, mime, 1024 * 1024);
     fireEvent.change(fileInput, { target: { files: [validFile] } });
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText(name)).toBeInTheDocument();
-    expect(
-      screen.getAllByText(/Phase 2 UI Preview — Backend ingestion connects in Phase 3/i).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getByRole("progressbar", { name: "Simulated upload progress" })).toHaveAttribute(
+    expect(screen.getByText("Phase 3 Live Ingestion")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Video upload progress" })).toHaveAttribute(
       "aria-valuenow",
       "0",
     );
@@ -227,27 +310,88 @@ describe("Step 3C UploadView", () => {
     {
       label: "oversized file (> 2 GB)",
       file: makeSizedFile("huge.mp4", "video/mp4", 2 * 1024 * 1024 * 1024 + 1),
-      pattern: /exceeds the 2 GB preview upload limit/i,
+      pattern: /exceeds the 2 GB upload limit/i,
     },
-  ])("rejects $label with an accessible role='alert' error", ({ file, pattern }) => {
+  ])("rejects $label with an accessible role='alert' error", async ({ file, pattern }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 }),
+    );
+
     render(
       <DevPreviewProvider initialState="populated">
         <UploadView />
       </DevPreviewProvider>,
     );
 
-    const fileInput = screen.getByLabelText("Choose Video File") as HTMLInputElement;
+    const fileInput = (await screen.findByLabelText("Choose Video File")) as HTMLInputElement;
     fireEvent.change(fileInput, { target: { files: [file] } });
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent(pattern);
     expect(
-      screen.queryByRole("progressbar", { name: "Simulated upload progress" }),
+      screen.queryByRole("progressbar", { name: "Video upload progress" }),
     ).not.toBeInTheDocument();
   });
 
-  it("advances simulated progress bar to completion SuccessBanner and supports cancel/reset", () => {
-    vi.useFakeTimers();
+  it("executes 3-step upload via XMLHttpRequest progress, complete endpoint, and deep-links to ProjectDetailsView", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects")) {
+        return jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 });
+      }
+      if (url.endsWith("/api/v1/projects/proj-1/uploads/initiate") && init?.method === "POST") {
+        return jsonResponse({
+          upload_id: "upl-100",
+          video_id: "vid-100",
+          project_id: "proj-1",
+          extension: ".mp4",
+          content_type: "video/mp4",
+          status: "uploaded",
+          staging_key: "uploads/staging/upl-100.mp4",
+        });
+      }
+      if (url.endsWith("/api/v1/uploads/upl-100/complete") && init?.method === "POST") {
+        return jsonResponse({
+          video_id: "vid-100",
+          job_id: "job-100",
+          arq_job_id: "arq-100",
+          storage_key: "projects/proj-1/videos/vid-100/source.mp4",
+          status: "queued",
+        });
+      }
+      return jsonResponse({ error: { code: "not_found", message: "Unexpected endpoint" } }, 404);
+    });
+
+    class MockSuccessXHR {
+      status = 200;
+      responseText = JSON.stringify({
+        upload_id: "upl-100",
+        video_id: "vid-100",
+        file_size_bytes: 5 * 1024 * 1024,
+        sha256: "abc123",
+        status: "uploaded",
+      });
+      upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+
+      open() {}
+      setRequestHeader() {}
+      abort() {
+        this.onabort?.();
+      }
+      send() {
+        this.upload.onprogress?.({
+          lengthComputable: true,
+          loaded: 2 * 1024 * 1024,
+          total: 4 * 1024 * 1024,
+        } as ProgressEvent);
+        this.onload?.();
+      }
+    }
+
+    vi.stubGlobal("XMLHttpRequest", MockSuccessXHR);
 
     render(
       <DevPreviewProvider initialState="populated">
@@ -255,37 +399,153 @@ describe("Step 3C UploadView", () => {
       </DevPreviewProvider>,
     );
 
-    const fileInput = screen.getByLabelText("Choose Video File") as HTMLInputElement;
-    const validFile = makeSizedFile("studio-take.mp4", "video/mp4", 5 * 1024 * 1024);
+    const fileInput = (await screen.findByLabelText("Choose Video File")) as HTMLInputElement;
+    const validFile = makeSizedFile("studio-take.mp4", "video/mp4", 4 * 1024 * 1024);
     fireEvent.change(fileInput, { target: { files: [validFile] } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Start Upload Preview" }));
-    const progressbar = screen.getByRole("progressbar", { name: "Simulated upload progress" });
-    expect(progressbar).toHaveAttribute("aria-valuenow", "15");
+    fireEvent.click(screen.getByRole("button", { name: "Start Upload" }));
 
-    // Cancel mid-upload
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByText(/Simulated upload cancelled at 15%/i)).toBeInTheDocument();
-
-    // Restart and complete
-    fireEvent.click(screen.getByRole("button", { name: "Start Upload Preview" }));
-    act(() => {
-      vi.advanceTimersByTime(900);
+    await waitFor(() => {
+      expect(screen.getByText("Upload complete & pipeline queued")).toBeInTheDocument();
     });
-
-    expect(progressbar).toHaveAttribute("aria-valuenow", "100");
-    expect(screen.getByText("Simulated upload complete")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Video upload progress" })).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
     expect(screen.getByRole("link", { name: "Open Project" })).toHaveAttribute(
       "href",
-      "/projects/proj-1",
+      "/projects/proj-1?job=job-100",
+    );
+  });
+
+  it("displays duplicate SHA256 (409) server error cleanly and supports cancel + abort", async () => {
+    const cancelSpy = vi.fn();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects")) {
+        return jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 });
+      }
+      if (url.endsWith("/api/v1/projects/proj-1/uploads/initiate") && init?.method === "POST") {
+        return jsonResponse({
+          upload_id: "upl-dup",
+          video_id: "vid-dup",
+          project_id: "proj-1",
+          extension: ".mp4",
+          content_type: "video/mp4",
+          status: "uploaded",
+          staging_key: "uploads/staging/upl-dup.mp4",
+        });
+      }
+      if (url.endsWith("/api/v1/uploads/upl-dup/cancel") && init?.method === "POST") {
+        cancelSpy();
+        return jsonResponse({ upload_id: "upl-dup", status: "cancelled" });
+      }
+      if (url.endsWith("/api/v1/uploads/upl-dup/complete") && init?.method === "POST") {
+        return jsonResponse(
+          {
+            error: {
+              code: "duplicate_video",
+              message: "An identical video with SHA256 deadbeef already exists in this project.",
+            },
+          },
+          409,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    class MockSlowThenCompleteXHR {
+      static triggerComplete = true;
+      status = 200;
+      responseText = JSON.stringify({
+        upload_id: "upl-dup",
+        video_id: "vid-dup",
+        file_size_bytes: 1024,
+        sha256: "deadbeef",
+        status: "uploaded",
+      });
+      upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+
+      open() {}
+      setRequestHeader() {}
+      abort() {
+        this.onabort?.();
+      }
+      send() {
+        this.upload.onprogress?.({
+          lengthComputable: true,
+          loaded: 256,
+          total: 1024,
+        } as ProgressEvent);
+        if (MockSlowThenCompleteXHR.triggerComplete) {
+          this.onload?.();
+        }
+      }
+    }
+
+    vi.stubGlobal("XMLHttpRequest", MockSlowThenCompleteXHR);
+
+    render(
+      <DevPreviewProvider initialState="populated">
+        <UploadView />
+      </DevPreviewProvider>,
     );
 
-    // Reset clears staged file and progress
-    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-    expect(screen.queryByText("Simulated upload complete")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("progressbar", { name: "Simulated upload progress" }),
-    ).not.toBeInTheDocument();
+    const fileInput = (await screen.findByLabelText("Choose Video File")) as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [makeSizedFile("dup.mp4", "video/mp4", 1024)] },
+    });
+
+    // Duplicate SHA256 conflict from /complete
+    MockSlowThenCompleteXHR.triggerComplete = true;
+    fireEvent.click(screen.getByRole("button", { name: "Start Upload" }));
+
+    const dupAlert = await screen.findByRole("alert");
+    expect(dupAlert).toHaveTextContent("Duplicate video already exists (SHA256 match)");
+    expect(dupAlert).toHaveTextContent(/SHA256 deadbeef/i);
+
+    // Retry and abort mid-stream
+    MockSlowThenCompleteXHR.triggerComplete = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry Upload" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Upload cancelled at/i)).toBeInTheDocument();
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("shows ErrorState with retry when loading projects fails", async () => {
+    let attempts = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return jsonResponse({ error: { code: "unavailable", message: "API offline" } }, 503);
+      }
+      return jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 });
+    });
+
+    render(
+      <DevPreviewProvider initialState="populated">
+        <UploadView />
+      </DevPreviewProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Unable to load target projects")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Target Project")).toBeInTheDocument();
+    });
   });
 
   it.each<{ state: PreviewState; expectedText: RegExp }>([
@@ -293,6 +553,10 @@ describe("Step 3C UploadView", () => {
     { state: "empty", expectedText: /No target projects available/i },
     { state: "error", expectedText: /Unable to initialize upload workspace/i },
   ])("honors DevPreviewProvider $state state on UploadView", ({ state, expectedText }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 }),
+    );
+
     render(
       <DevPreviewProvider initialState={state}>
         <UploadView />
@@ -301,21 +565,24 @@ describe("Step 3C UploadView", () => {
 
     expect(screen.getByText(expectedText)).toBeInTheDocument();
     expect(screen.queryByLabelText("Target Project")).not.toBeInTheDocument();
-
-    if (state === "error") {
-      fireEvent.click(screen.getByRole("button", { name: "Restore Upload Form" }));
-      expect(screen.getByLabelText("Target Project")).toBeInTheDocument();
-    }
   });
 });
 
 describe("Step 3C ProjectsView", () => {
-  it("filters projects by search query and status controls and recovers via Clear filters", () => {
+  it("loads live projects, filters by search query and status controls, and recovers via Clear filters", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: SAMPLE_API_PROJECTS, total: SAMPLE_API_PROJECTS.length }),
+    );
+
     render(
       <DevPreviewProvider initialState="populated">
         <ProjectsView />
       </DevPreviewProvider>,
     );
+
+    await waitFor(() => {
+      expect(screen.getByText("Creator Workflow Walkthrough")).toBeInTheDocument();
+    });
 
     const filterGroup = screen.getByRole("group", { name: "Project status filter" });
     const allBtn = within(filterGroup).getByRole("button", { name: "All" });
@@ -324,54 +591,72 @@ describe("Step 3C ProjectsView", () => {
     const failedBtn = within(filterGroup).getByRole("button", { name: "Failed" });
 
     expect(allBtn).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getAllByText("Creator Workflow Walkthrough (Fixture)").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Field Camera Raw Capture 09 (Fixture)")).toBeInTheDocument();
+    expect(screen.getByText("Field Camera Raw Capture 09")).toBeInTheDocument();
 
     fireEvent.click(completedBtn);
     expect(completedBtn).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getAllByText("Creator Workflow Walkthrough (Fixture)").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Q4 Product Architecture Deep Dive (Fixture)")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Podcast Episode 42: Creator Economics (Fixture)"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("Field Camera Raw Capture 09 (Fixture)")).not.toBeInTheDocument();
+    expect(screen.getByText("Creator Workflow Walkthrough")).toBeInTheDocument();
+    expect(screen.getByText("Q4 Product Architecture Deep Dive")).toBeInTheDocument();
+    expect(screen.queryByText("Podcast Episode 42: Creator Economics")).not.toBeInTheDocument();
+    expect(screen.queryByText("Field Camera Raw Capture 09")).not.toBeInTheDocument();
 
     fireEvent.click(processingBtn);
-    expect(screen.getByText("Podcast Episode 42: Creator Economics (Fixture)")).toBeInTheDocument();
-    expect(screen.queryByText("Creator Workflow Walkthrough (Fixture)")).not.toBeInTheDocument();
+    expect(screen.getByText("Podcast Episode 42: Creator Economics")).toBeInTheDocument();
+    expect(screen.queryByText("Creator Workflow Walkthrough")).not.toBeInTheDocument();
 
     fireEvent.click(failedBtn);
-    expect(screen.getByText("Field Camera Raw Capture 09 (Fixture)")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Podcast Episode 42: Creator Economics (Fixture)"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Field Camera Raw Capture 09")).toBeInTheDocument();
+    expect(screen.queryByText("Podcast Episode 42: Creator Economics")).not.toBeInTheDocument();
 
     fireEvent.click(allBtn);
     const searchInput = screen.getByLabelText("Search projects");
     fireEvent.change(searchInput, { target: { value: "architecture" } });
-    expect(screen.getByText("Q4 Product Architecture Deep Dive (Fixture)")).toBeInTheDocument();
-    expect(screen.queryByText("Creator Workflow Walkthrough (Fixture)")).not.toBeInTheDocument();
+    expect(screen.getByText("Q4 Product Architecture Deep Dive")).toBeInTheDocument();
+    expect(screen.queryByText("Creator Workflow Walkthrough")).not.toBeInTheDocument();
 
     fireEvent.change(searchInput, { target: { value: "nonexistent-query-xyz" } });
     expect(screen.getByRole("heading", { name: "No matching projects" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(
-      screen.getAllByText("Creator Workflow Walkthrough (Fixture)").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Field Camera Raw Capture 09 (Fixture)")).toBeInTheDocument();
+    expect(screen.getByText("Creator Workflow Walkthrough")).toBeInTheDocument();
+    expect(screen.getByText("Field Camera Raw Capture 09")).toBeInTheDocument();
   });
 
-  it("validates and creates a draft project via the accessible New Project Dialog with SuccessBanner", () => {
+  it("validates, persists via POST /api/v1/projects, and handles backend error in New Project Dialog", async () => {
+    let failCreateOnce = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects") && init?.method === "POST") {
+        if (failCreateOnce) {
+          failCreateOnce = false;
+          return jsonResponse(
+            { error: { code: "service_unavailable", message: "Backend database unreachable." } },
+            503,
+          );
+        }
+        return jsonResponse(
+          makeApiProject({
+            id: "proj-created-12",
+            title: "Creator Studio Session 12",
+            description: "Studio audio and lighting teardown",
+            video_count: 0,
+            latest_job_status: null,
+          }),
+          201,
+        );
+      }
+      return jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 2), total: 2 });
+    });
+
     render(
       <DevPreviewProvider initialState="populated">
         <ProjectsView />
       </DevPreviewProvider>,
     );
+
+    await waitFor(() => {
+      expect(screen.getByText("Creator Workflow Walkthrough")).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "New Project" }));
     const dialog = screen.getByRole("dialog");
@@ -388,13 +673,46 @@ describe("Step 3C ProjectsView", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create Project" }));
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByText("Project Created (Preview)")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Created draft project "Creator Studio Session 12"/i),
-    ).toBeInTheDocument();
+    // Keeps dialog open and displays backend error first
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("Backend database unreachable.");
+    });
+
+    // Retry submit succeeds
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create Project" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Project Created")).toBeInTheDocument();
+    expect(screen.getByText('Created project "Creator Studio Session 12".')).toBeInTheDocument();
     expect(screen.getByText("Creator Studio Session 12")).toBeInTheDocument();
     expect(screen.getByText("DRAFT")).toBeInTheDocument();
+  });
+
+  it("shows ErrorState and retries when GET /api/v1/projects fails", async () => {
+    let attempts = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return jsonResponse({ error: { code: "error", message: "API connection refused" } }, 500);
+      }
+      return jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 });
+    });
+
+    render(
+      <DevPreviewProvider initialState="populated">
+        <ProjectsView />
+      </DevPreviewProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Unable to load projects")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Creator Workflow Walkthrough")).toBeInTheDocument();
+    });
   });
 
   it.each<{ state: PreviewState; expectedText: RegExp }>([
@@ -402,6 +720,10 @@ describe("Step 3C ProjectsView", () => {
     { state: "empty", expectedText: /No projects in this workspace yet/i },
     { state: "error", expectedText: /Unable to load projects/i },
   ])("honors DevPreviewProvider $state state on ProjectsView", ({ state, expectedText }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: SAMPLE_API_PROJECTS.slice(0, 1), total: 1 }),
+    );
+
     render(
       <DevPreviewProvider initialState={state}>
         <ProjectsView />
@@ -410,10 +732,5 @@ describe("Step 3C ProjectsView", () => {
 
     expect(screen.getByText(expectedText)).toBeInTheDocument();
     expect(screen.queryByLabelText("Search projects")).not.toBeInTheDocument();
-
-    if (state === "error") {
-      fireEvent.click(screen.getByRole("button", { name: "Restore Projects" }));
-      expect(screen.getByLabelText("Search projects")).toBeInTheDocument();
-    }
   });
 });

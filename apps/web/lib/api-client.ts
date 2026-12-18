@@ -18,14 +18,220 @@ export interface ReadinessReport {
   dependencies: Record<string, DependencyCheck>;
 }
 
+export type BackendPipelineJobStatus =
+  | "uploaded"
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "retrying";
+
+export type BackendVideoStatus =
+  | "uploaded"
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type BackendVideoAssetKind = "source" | "audio" | "thumbnail" | "export";
+
+export interface ApiProject {
+  id: string;
+  workspace_id: string;
+  title: string;
+  description: string;
+  video_count: number;
+  latest_job_status: BackendPipelineJobStatus | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiProjectListResponse {
+  items: ApiProject[];
+  total: number;
+}
+
+export interface ApiProjectCreateRequest {
+  title: string;
+  description?: string;
+}
+
+export interface ApiUploadInitiateRequest {
+  filename: string;
+  content_type?: string | null;
+  file_size_bytes?: number | null;
+}
+
+export interface ApiUploadInitiateResponse {
+  upload_id: string;
+  video_id: string;
+  project_id: string;
+  extension: string;
+  content_type: string;
+  status: BackendVideoStatus;
+  staging_key: string;
+}
+
+export interface ApiUploadStreamResponse {
+  upload_id: string;
+  video_id: string;
+  file_size_bytes: number;
+  sha256: string;
+  status: BackendVideoStatus;
+}
+
+export interface ApiUploadCompleteResponse {
+  video_id: string;
+  job_id: string;
+  arq_job_id: string | null;
+  storage_key: string;
+  status: BackendPipelineJobStatus;
+}
+
+export interface ApiVideoMetadata {
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  aspect_ratio: string | null;
+  video_codec: string | null;
+  audio_codec: string | null;
+  bitrate_kbps: number | null;
+  has_audio: boolean | null;
+  audio_channels: number | null;
+  audio_sample_rate: number | null;
+}
+
+export interface ApiVideoAsset {
+  id: string;
+  asset_kind: BackendVideoAssetKind;
+  storage_key: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string | null;
+  created_at: string;
+}
+
+export interface ApiVideo {
+  id: string;
+  project_id: string;
+  original_filename: string;
+  content_type: string;
+  extension: string;
+  file_size_bytes: number;
+  sha256: string | null;
+  status: BackendVideoStatus;
+  storage_key: string | null;
+  metadata: ApiVideoMetadata;
+  assets: ApiVideoAsset[];
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiVideoListResponse {
+  items: ApiVideo[];
+  total: number;
+}
+
+export interface ApiJobEvent {
+  id: string;
+  job_id: string;
+  video_id: string;
+  status: BackendPipelineJobStatus;
+  stage: string;
+  message: string;
+  detail_json: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface ApiProcessingJob {
+  id: string;
+  project_id: string;
+  video_id: string;
+  job_type: string;
+  arq_job_id: string | null;
+  status: BackendPipelineJobStatus;
+  stage: string;
+  percent: number;
+  attempt: number;
+  max_attempts: number;
+  error_code: string | null;
+  error_detail: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  events: ApiJobEvent[];
+}
+
+interface BackendErrorEnvelope {
+  error?: {
+    code?: string;
+    message?: string;
+    request_id?: string | null;
+    details?: Record<string, unknown>;
+  };
+}
+
 export class ApiClientError extends Error {
   readonly statusCode: number | null;
+  readonly code: string | null;
+  readonly details: Record<string, unknown> | null;
 
-  constructor(message: string, statusCode: number | null = null) {
+  constructor(
+    message: string,
+    statusCode: number | null = null,
+    code: string | null = null,
+    details: Record<string, unknown> | null = null,
+  ) {
     super(message);
     this.name = "ApiClientError";
     this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
   }
+}
+
+function parseErrorPayload(rawText: string, status: number): ApiClientError {
+  if (rawText.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawText) as BackendErrorEnvelope;
+      if (parsed.error?.message) {
+        return new ApiClientError(
+          parsed.error.message,
+          status,
+          parsed.error.code ?? null,
+          parsed.error.details ?? null,
+        );
+      }
+    } catch {
+      // Non-JSON error response
+    }
+  }
+  return new ApiClientError(`Request failed with status ${status}.`, status, null, null);
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = `${getApiBaseUrl()}${path}`;
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      Accept: "application/json",
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+
+  return (await response.json()) as T;
 }
 
 export async function fetchReadinessReport(signal?: AbortSignal): Promise<ReadinessReport> {
@@ -43,4 +249,241 @@ export async function fetchReadinessReport(signal?: AbortSignal): Promise<Readin
 
   const data = (await response.json()) as ReadinessReport;
   return data;
+}
+
+export async function listProjects(
+  params?: {
+    q?: string;
+    status?: BackendPipelineJobStatus;
+    limit?: number;
+    offset?: number;
+  },
+  signal?: AbortSignal,
+): Promise<ApiProjectListResponse> {
+  const query = new URLSearchParams();
+  if (params?.q && params.q.trim().length > 0) {
+    query.set("q", params.q.trim());
+  }
+  if (params?.status) {
+    query.set("status", params.status);
+  }
+  if (params?.limit !== undefined) {
+    query.set("limit", String(params.limit));
+  }
+  if (params?.offset !== undefined) {
+    query.set("offset", String(params.offset));
+  }
+  const suffix = query.toString();
+  return requestJson<ApiProjectListResponse>(
+    `/api/v1/projects${suffix ? `?${suffix}` : ""}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function createProject(
+  payload: ApiProjectCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiProject> {
+  return requestJson<ApiProject>("/api/v1/projects", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function getProject(projectId: string, signal?: AbortSignal): Promise<ApiProject> {
+  return requestJson<ApiProject>(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function deleteProject(projectId: string, signal?: AbortSignal): Promise<void> {
+  const url = `${getApiBaseUrl()}/api/v1/projects/${encodeURIComponent(projectId)}`;
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export async function initiateUpload(
+  projectId: string,
+  payload: ApiUploadInitiateRequest,
+  signal?: AbortSignal,
+): Promise<ApiUploadInitiateResponse> {
+  return requestJson<ApiUploadInitiateResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/uploads/initiate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export function streamUpload(
+  uploadId: string,
+  file: Blob,
+  options?: {
+    onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void;
+    signal?: AbortSignal;
+  },
+): Promise<ApiUploadStreamResponse> {
+  return new Promise<ApiUploadStreamResponse>((resolve, reject) => {
+    const url = `${getApiBaseUrl()}/api/v1/uploads/${encodeURIComponent(uploadId)}/stream`;
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+
+    const cleanup = () => {
+      options?.signal?.removeEventListener("abort", handleAbort);
+    };
+
+    const handleAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      xhr.abort();
+      cleanup();
+      const abortErr = new Error("Upload aborted by user.");
+      abortErr.name = "AbortError";
+      reject(abortErr);
+    };
+
+    if (options?.signal?.aborted) {
+      handleAbort();
+      return;
+    }
+
+    options?.signal?.addEventListener("abort", handleAbort, { once: true });
+
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Accept", "application/json");
+    if (file.type) {
+      xhr.setRequestHeader("Content-Type", file.type);
+    }
+
+    if (xhr.upload && typeof options?.onProgress === "function") {
+      xhr.upload.onprogress = (event: ProgressEvent) => {
+        const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+        const percent = total > 0 ? Math.min(100, Math.round((event.loaded / total) * 100)) : 0;
+        options.onProgress?.(percent, event.loaded, total);
+      };
+    }
+
+    xhr.onload = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as ApiUploadStreamResponse);
+        } catch {
+          reject(new ApiClientError("Invalid JSON response from upload stream.", xhr.status));
+        }
+        return;
+      }
+      reject(parseErrorPayload(xhr.responseText, xhr.status));
+    };
+
+    xhr.onerror = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(new ApiClientError("Network error during video stream upload.", null));
+    };
+
+    xhr.onabort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      const abortErr = new Error("Upload aborted.");
+      abortErr.name = "AbortError";
+      reject(abortErr);
+    };
+
+    xhr.send(file);
+  });
+}
+
+export async function completeUpload(
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<ApiUploadCompleteResponse> {
+  return requestJson<ApiUploadCompleteResponse>(
+    `/api/v1/uploads/${encodeURIComponent(uploadId)}/complete`,
+    {
+      method: "POST",
+      signal,
+    },
+  );
+}
+
+export async function cancelUpload(
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<{ upload_id: string; status: string }> {
+  return requestJson<{ upload_id: string; status: string }>(
+    `/api/v1/uploads/${encodeURIComponent(uploadId)}/cancel`,
+    {
+      method: "POST",
+      signal,
+    },
+  );
+}
+
+export async function listProjectVideos(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ApiVideoListResponse> {
+  return requestJson<ApiVideoListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/videos`,
+    { method: "GET", signal },
+  );
+}
+
+export async function getVideo(videoId: string, signal?: AbortSignal): Promise<ApiVideo> {
+  return requestJson<ApiVideo>(`/api/v1/videos/${encodeURIComponent(videoId)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function getJob(jobId: string, signal?: AbortSignal): Promise<ApiProcessingJob> {
+  return requestJson<ApiProcessingJob>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function listJobEvents(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<ApiJobEvent[]> {
+  return requestJson<ApiJobEvent[]>(`/api/v1/jobs/${encodeURIComponent(jobId)}/events`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function retryJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<ApiProcessingJob> {
+  return requestJson<ApiProcessingJob>(`/api/v1/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: "POST",
+    signal,
+  });
 }

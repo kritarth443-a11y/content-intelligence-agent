@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 import { useDevPreview } from "@/components/shell/DevPreviewContext";
 import {
@@ -15,11 +15,20 @@ import {
   ErrorState,
   Input,
   LoadingState,
-  Notification,
   SuccessBanner,
 } from "@/components/ui";
-import { DEV_FIXTURE_PROJECTS, formatFileSizeBytes } from "@/lib/dev-fixtures";
-import type { Project } from "@/lib/types/domain";
+import {
+  ApiClientError,
+  cancelUpload,
+  completeUpload,
+  createProject,
+  initiateUpload,
+  listProjects,
+  streamUpload,
+  type ApiProject,
+  type ApiUploadCompleteResponse,
+} from "@/lib/api-client";
+import { formatFileSizeBytes } from "@/lib/format";
 
 const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
 const ALLOWED_EXTENSIONS = new Set([".mp4", ".mov", ".mkv", ".webm"]);
@@ -54,10 +63,56 @@ function validateVideoFile(file: File): string | null {
   }
 
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    return `File exceeds the 2 GB preview upload limit (${formatFileSizeBytes(file.size)} selected).`;
+    return `File exceeds the 2 GB upload limit (${formatFileSizeBytes(file.size)} selected).`;
   }
 
   return null;
+}
+
+type UploadPhase =
+  | "idle"
+  | "initiating"
+  | "uploading"
+  | "completing"
+  | "cancelled"
+  | "completed"
+  | "error";
+
+interface UploadErrorState {
+  readonly title: string;
+  readonly message: string;
+}
+
+function describeUploadFailure(error: unknown): UploadErrorState {
+  if (error instanceof ApiClientError) {
+    if (error.statusCode === 409 || error.code === "duplicate_video") {
+      return {
+        title: "Duplicate video already exists (SHA256 match)",
+        message: error.message,
+      };
+    }
+    if (error.statusCode === 413) {
+      return {
+        title: "File exceeds server upload size limit",
+        message: error.message,
+      };
+    }
+    if (error.statusCode === 422 || error.statusCode === 400) {
+      return {
+        title: "Server rejected video upload",
+        message: error.message,
+      };
+    }
+    return {
+      title: `Upload failed (${error.statusCode ?? "network"})`,
+      message: error.message,
+    };
+  }
+
+  return {
+    title: "Upload failed",
+    message: error instanceof Error ? error.message : "Unexpected error while transferring video.",
+  };
 }
 
 export function UploadView() {
@@ -65,37 +120,69 @@ export function UploadView() {
   const projectSelectId = useId();
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadIntervalRef = useRef<number | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const activeUploadIdRef = useRef<string | null>(null);
 
-  const [projects, setProjects] = useState<ReadonlyArray<Project>>(() => [...DEV_FIXTURE_PROJECTS]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>(
-    () => DEV_FIXTURE_PROJECTS[0]?.id ?? "",
+  const [projects, setProjects] = useState<ReadonlyArray<ApiProject>>([]);
+  const [projectsLoadStatus, setProjectsLoadStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
   );
+  const [projectsLoadError, setProjectsLoadError] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
 
   const [showInlineCreate, setShowInlineCreate] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState("");
   const [newProjectDescription, setNewProjectDescription] = useState("");
   const [newProjectError, setNewProjectError] = useState<string | undefined>(undefined);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const [uploadStatus, setUploadStatus] = useState<
-    "idle" | "uploading" | "cancelled" | "completed"
-  >("idle");
+  const [uploadStatus, setUploadStatus] = useState<UploadPhase>("idle");
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<UploadErrorState | null>(null);
+  const [completedResult, setCompletedResult] = useState<ApiUploadCompleteResponse | null>(null);
 
-  function clearUploadInterval() {
-    if (uploadIntervalRef.current !== null) {
-      window.clearInterval(uploadIntervalRef.current);
-      uploadIntervalRef.current = null;
+  const loadProjects = useCallback(async (signal?: AbortSignal) => {
+    setProjectsLoadStatus("loading");
+    setProjectsLoadError(null);
+    try {
+      const response = await listProjects(undefined, signal);
+      setProjects(response.items);
+      setSelectedProjectId((prev) => {
+        if (prev && response.items.some((item) => item.id === prev)) {
+          return prev;
+        }
+        return response.items[0]?.id ?? "";
+      });
+      setProjectsLoadStatus("ready");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      setProjectsLoadError(
+        err instanceof Error ? err.message : "Unable to load workspace projects from backend API.",
+      );
+      setProjectsLoadStatus("error");
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (previewState !== "populated") {
+      return;
+    }
+    const controller = new AbortController();
+    void loadProjects(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [loadProjects, previewState]);
 
   useEffect(() => {
     return () => {
-      clearUploadInterval();
+      abortControllerRef.current?.abort();
     };
   }, []);
 
@@ -104,13 +191,21 @@ export function UploadView() {
     [projects, selectedProjectId],
   );
 
+  const isBusy =
+    uploadStatus === "initiating" ||
+    uploadStatus === "uploading" ||
+    uploadStatus === "completing";
+
   function handleSelectFile(file: File | undefined) {
     if (!file) {
       return;
     }
-    clearUploadInterval();
+    abortControllerRef.current?.abort();
+    activeUploadIdRef.current = null;
     setUploadStatus("idle");
     setUploadProgress(0);
+    setUploadError(null);
+    setCompletedResult(null);
 
     const error = validateVideoFile(file);
     if (error) {
@@ -147,71 +242,128 @@ export function UploadView() {
     handleSelectFile(file);
   }
 
-  function handleCreateInlineProject() {
+  async function handleCreateInlineProject() {
     const trimmedTitle = newProjectTitle.trim();
     if (trimmedTitle.length === 0) {
       setNewProjectError("Project title is required.");
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const createdId = `proj-local-${projects.length + 1}`;
-    const createdProject: Project = {
-      id: createdId,
-      title: trimmedTitle,
-      description:
-        newProjectDescription.trim() ||
-        "Created inline during Phase 2 upload preview (local browser state only).",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      assetCount: 0,
-      activeJobStatus: undefined,
-    };
-
-    setProjects((prev) => [createdProject, ...prev]);
-    setSelectedProjectId(createdId);
-    setNewProjectTitle("");
-    setNewProjectDescription("");
+    setIsCreatingProject(true);
     setNewProjectError(undefined);
-    setShowInlineCreate(false);
+    try {
+      const created = await createProject({
+        title: trimmedTitle,
+        description: newProjectDescription.trim(),
+      });
+      setProjects((prev) => [created, ...prev]);
+      setSelectedProjectId(created.id);
+      setNewProjectTitle("");
+      setNewProjectDescription("");
+      setShowInlineCreate(false);
+    } catch (err) {
+      setNewProjectError(
+        err instanceof Error ? err.message : "Unable to create project via backend API.",
+      );
+    } finally {
+      setIsCreatingProject(false);
+    }
   }
 
-  function handleStartSimulatedUpload() {
-    if (!selectedFile || !selectedProjectId) {
+  async function handleStartUpload() {
+    if (!selectedFile || !selectedProjectId || isBusy) {
       return;
     }
-    clearUploadInterval();
-    setValidationError(null);
-    setUploadStatus("uploading");
-    setUploadProgress(15);
 
-    uploadIntervalRef.current = window.setInterval(() => {
-      setUploadProgress((prev) => {
-        const next = Math.min(100, prev + 25);
-        if (next >= 100) {
-          clearUploadInterval();
-          setUploadStatus("completed");
-        }
-        return next;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    activeUploadIdRef.current = null;
+
+    setValidationError(null);
+    setUploadError(null);
+    setCompletedResult(null);
+    setUploadProgress(0);
+    setUploadStatus("initiating");
+
+    try {
+      const initResponse = await initiateUpload(
+        selectedProjectId,
+        {
+          filename: selectedFile.name,
+          content_type: selectedFile.type || null,
+          file_size_bytes: selectedFile.size,
+        },
+        controller.signal,
+      );
+      activeUploadIdRef.current = initResponse.upload_id;
+      setUploadStatus("uploading");
+
+      await streamUpload(initResponse.upload_id, selectedFile, {
+        signal: controller.signal,
+        onProgress: (percent) => {
+          setUploadProgress(percent);
+        },
       });
-    }, 150);
+
+      setUploadStatus("completing");
+      setUploadProgress(100);
+      const completeResponse = await completeUpload(initResponse.upload_id, controller.signal);
+      activeUploadIdRef.current = null;
+      setCompletedResult(completeResponse);
+      setUploadStatus("completed");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setUploadStatus("cancelled");
+        return;
+      }
+      setUploadError(describeUploadFailure(err));
+      setUploadStatus("error");
+    }
   }
 
   function handleCancelUpload() {
-    clearUploadInterval();
+    const uploadId = activeUploadIdRef.current;
+    abortControllerRef.current?.abort();
+    activeUploadIdRef.current = null;
     setUploadStatus("cancelled");
+    if (uploadId) {
+      void cancelUpload(uploadId).catch(() => undefined);
+    }
   }
 
   function handleReset() {
-    clearUploadInterval();
+    const uploadId = activeUploadIdRef.current;
+    abortControllerRef.current?.abort();
+    activeUploadIdRef.current = null;
+    if (uploadId) {
+      void cancelUpload(uploadId).catch(() => undefined);
+    }
     setSelectedFile(null);
     setValidationError(null);
+    setUploadError(null);
+    setCompletedResult(null);
     setUploadStatus("idle");
     setUploadProgress(0);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   }
+
+  const transferStageLabel =
+    uploadStatus === "initiating"
+      ? "Initiating Upload Session..."
+      : uploadStatus === "uploading"
+        ? "Streaming Video to Backend Storage..."
+        : uploadStatus === "completing"
+          ? "Finalizing SHA256 & Dispatching ffprobe Job..."
+          : uploadStatus === "completed"
+            ? "Upload Finalized & Job Queued"
+            : uploadStatus === "cancelled"
+              ? "Upload Cancelled"
+              : uploadStatus === "error"
+                ? "Upload Interrupted"
+                : "Ready to Upload";
 
   return (
     <div className="space-y-6">
@@ -222,7 +374,8 @@ export function UploadView() {
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-50">Upload Video</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Validate long-form creator recordings locally and stage them into a workspace project.
+            Validate long-form creator recordings, stream media to backend storage, and dispatch
+            ffprobe inspection.
           </p>
         </div>
         <ButtonLink href="/projects" variant="secondary" size="sm">
@@ -230,7 +383,8 @@ export function UploadView() {
         </ButtonLink>
       </div>
 
-      {previewState === "loading" ? (
+      {previewState === "loading" ||
+      (previewState === "populated" && projectsLoadStatus === "loading") ? (
         <LoadingState
           variant="skeleton"
           rows={5}
@@ -247,14 +401,25 @@ export function UploadView() {
         />
       ) : null}
 
+      {previewState === "populated" && projectsLoadStatus === "error" ? (
+        <ErrorState
+          title="Unable to load target projects"
+          message={
+            projectsLoadError ?? "Failed to reach the backend projects API. Check server readiness."
+          }
+          onRetry={() => void loadProjects()}
+          retryLabel="Retry"
+        />
+      ) : null}
+
       {previewState === "empty" ? (
         <EmptyState
           title="No target projects available"
-          description="Create a project first or restore populated preview fixtures to stage a video upload."
+          description="Create a project first or restore populated view to stage a video upload."
           action={
             <>
               <Button variant="primary" size="md" onClick={resetPreviewState}>
-                Restore Preview Projects
+                Restore Upload Workspace
               </Button>
               <ButtonLink href="/projects" variant="secondary" size="md">
                 Open Projects
@@ -264,20 +429,40 @@ export function UploadView() {
         />
       ) : null}
 
-      {previewState === "populated" ? (
-        <div className="space-y-6">
-          <Notification
-            variant="info"
-            title="Phase 2 UI Preview — Backend ingestion connects in Phase 3"
-            message="Format, MIME, and size checks run locally in your browser; progress below simulates chunked staging without transferring media to a backend server."
-          />
+      {previewState === "populated" &&
+      projectsLoadStatus === "ready" &&
+      projects.length === 0 &&
+      !showInlineCreate ? (
+        <EmptyState
+          title="No projects in workspace yet"
+          description="Create a project before streaming a video recording so uploaded media and pipeline jobs stay organized."
+          action={
+            <>
+              <Button variant="primary" size="md" onClick={() => setShowInlineCreate(true)}>
+                Create New Project
+              </Button>
+              <ButtonLink href="/projects" variant="secondary" size="md">
+                Open Projects
+              </ButtonLink>
+            </>
+          }
+        />
+      ) : null}
 
-          {uploadStatus === "completed" && selectedFile ? (
+      {previewState === "populated" &&
+      projectsLoadStatus === "ready" &&
+      (projects.length > 0 || showInlineCreate) ? (
+        <div className="space-y-6">
+          {uploadStatus === "completed" && selectedFile && completedResult ? (
             <SuccessBanner
-              title="Simulated upload complete"
-              message={`Staged "${selectedFile.name}" (${formatFileSizeBytes(selectedFile.size)}) for "${selectedProject?.title ?? selectedProjectId}".`}
+              title="Upload complete & pipeline queued"
+              message={`Uploaded "${selectedFile.name}" (${formatFileSizeBytes(selectedFile.size)}) to "${selectedProject?.title ?? selectedProjectId}". Job ${completedResult.job_id} is ${completedResult.status}.`}
               action={
-                <ButtonLink href={`/projects/${selectedProjectId}`} variant="secondary" size="sm">
+                <ButtonLink
+                  href={`/projects/${encodeURIComponent(selectedProjectId)}?job=${encodeURIComponent(completedResult.job_id)}`}
+                  variant="secondary"
+                  size="sm"
+                >
                   Open Project
                 </ButtonLink>
               }
@@ -289,7 +474,7 @@ export function UploadView() {
             <CardHeader>
               <CardTitle as="h2">1. Select Target Project</CardTitle>
               <CardDescription>
-                Choose an existing project or create a new draft project inline.
+                Choose an existing project or create a new project directly via the API.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -304,20 +489,26 @@ export function UploadView() {
                   <select
                     id={projectSelectId}
                     value={selectedProjectId}
+                    disabled={isBusy || projects.length === 0}
                     onChange={(event) => setSelectedProjectId(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100 transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                    className="h-10 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100 transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {projects.map((project) => (
-                      <option key={project.id} value={project.id}>
-                        {project.title}
-                      </option>
-                    ))}
+                    {projects.length === 0 ? (
+                      <option value="">No projects yet — create one inline</option>
+                    ) : (
+                      projects.map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.title}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
                 <Button
                   variant="secondary"
                   size="md"
+                  disabled={isBusy}
                   onClick={() => {
                     setShowInlineCreate((prev) => !prev);
                     setNewProjectError(undefined);
@@ -329,7 +520,7 @@ export function UploadView() {
 
               {showInlineCreate ? (
                 <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-4">
-                  <p className="text-sm font-semibold text-zinc-100">Create Inline Draft Project</p>
+                  <p className="text-sm font-semibold text-zinc-100">Create Project</p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Input
                       label="New Project Title"
@@ -352,12 +543,18 @@ export function UploadView() {
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="primary" size="sm" onClick={handleCreateInlineProject}>
-                      Add Project to Selector
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={isCreatingProject}
+                      onClick={() => void handleCreateInlineProject()}
+                    >
+                      {isCreatingProject ? "Creating Project..." : "Create and Select Project"}
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
+                      disabled={isCreatingProject}
                       onClick={() => {
                         setShowInlineCreate(false);
                         setNewProjectError(undefined);
@@ -422,6 +619,7 @@ export function UploadView() {
                       id={fileInputId}
                       type="file"
                       accept=".mp4,.mov,.mkv,.webm,video/mp4,video/quicktime,video/x-matroska,video/webm"
+                      disabled={isBusy}
                       onChange={handleFileInputChange}
                       className="sr-only"
                     />
@@ -448,22 +646,22 @@ export function UploadView() {
                       <p className="mt-0.5 text-xs text-zinc-400">
                         {formatFileSizeBytes(selectedFile.size)} ·{" "}
                         {selectedFile.type || "container detected by extension"} · Target:{" "}
-                        {selectedProject?.title ?? selectedProjectId}
+                        {selectedProject?.title ?? (selectedProjectId || "Select a project")}
                       </p>
                     </div>
-                    <span className="inline-flex self-start rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
-                      Phase 2 UI Preview
+                    <span className="inline-flex self-start rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                      Phase 3 Live Ingestion
                     </span>
                   </div>
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs text-zinc-300">
-                      <span>Simulated Transfer Progress</span>
+                      <span>{transferStageLabel}</span>
                       <span className="font-mono">{uploadProgress}%</span>
                     </div>
                     <div
                       role="progressbar"
-                      aria-label="Simulated upload progress"
+                      aria-label="Video upload progress"
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={uploadProgress}
@@ -474,37 +672,49 @@ export function UploadView() {
                         style={{ width: `${uploadProgress}%` }}
                       />
                     </div>
-                    <p className="text-xs text-zinc-400">
-                      Phase 2 UI Preview — Backend ingestion connects in Phase 3
-                    </p>
                   </div>
 
                   {uploadStatus === "cancelled" ? (
                     <p role="status" className="text-xs font-medium text-amber-300">
-                      Simulated upload cancelled at {uploadProgress}%. Start again or reset.
+                      Upload cancelled at {uploadProgress}%. Retry upload or reset to pick another
+                      file.
                     </p>
+                  ) : null}
+
+                  {uploadError ? (
+                    <div
+                      role="alert"
+                      className="space-y-1 rounded-lg border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-sm text-rose-200"
+                    >
+                      <p className="font-semibold text-rose-100">{uploadError.title}</p>
+                      <p className="text-xs text-rose-200">{uploadError.message}</p>
+                    </div>
                   ) : null}
 
                   <div className="flex flex-wrap items-center gap-2.5">
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={uploadStatus === "uploading" || uploadStatus === "completed"}
-                      onClick={handleStartSimulatedUpload}
+                      disabled={isBusy || uploadStatus === "completed" || !selectedProjectId}
+                      onClick={() => void handleStartUpload()}
                     >
-                      {uploadStatus === "uploading"
-                        ? "Uploading Preview..."
-                        : "Start Upload Preview"}
+                      {isBusy
+                        ? uploadStatus === "completing"
+                          ? "Finalizing..."
+                          : "Uploading..."
+                        : uploadStatus === "error" || uploadStatus === "cancelled"
+                          ? "Retry Upload"
+                          : "Start Upload"}
                     </Button>
                     <Button
                       variant="danger"
                       size="sm"
-                      disabled={uploadStatus !== "uploading"}
+                      disabled={!isBusy}
                       onClick={handleCancelUpload}
                     >
                       Cancel
                     </Button>
-                    <Button variant="secondary" size="sm" onClick={handleReset}>
+                    <Button variant="secondary" size="sm" disabled={isBusy} onClick={handleReset}>
                       Reset
                     </Button>
                   </div>
@@ -517,7 +727,7 @@ export function UploadView() {
 
       <Card>
         <CardHeader>
-          <CardTitle as="h2">Planned Ingestion Safeguards</CardTitle>
+          <CardTitle as="h2">Ingestion Safeguards</CardTitle>
           <CardDescription>
             Non-destructive validation pipeline enforced before background job dispatch.
           </CardDescription>

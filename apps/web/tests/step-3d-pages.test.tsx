@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AnalysisView } from "@/components/analysis";
 import { ClipsView } from "@/components/clips";
 import { ProjectDetailsView } from "@/components/project-details";
@@ -58,22 +58,129 @@ function makeHealthyResponse() {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   restoreClipboard();
   vi.restoreAllMocks();
 });
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 describe("Step 3D ProjectDetailsView", () => {
-  it("renders metadata panel, 4-step pipeline indicator, job events log, Analysis/Clips tabs, and Copy Project ID SuccessBanner for proj-1", async () => {
+  it("fetches project, ffprobe metadata, pipeline stages, job events, Analysis/Clips links, and copies Project ID", async () => {
     const writeText = stubClipboardWriteText();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects/proj-1")) {
+        return jsonResponse({
+          id: "proj-1",
+          workspace_id: "ws-1",
+          title: "Creator Workflow Walkthrough",
+          description: "Live backend workspace test",
+          video_count: 1,
+          latest_job_status: "completed",
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T01:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-1/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-1",
+              project_id: "proj-1",
+              original_filename: "studio-master.mp4",
+              content_type: "video/mp4",
+              extension: ".mp4",
+              file_size_bytes: 157286400,
+              sha256: "abc123",
+              status: "completed",
+              storage_key: "projects/proj-1/videos/vid-1/source.mp4",
+              metadata: {
+                duration_ms: 420000,
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                aspect_ratio: "16:9",
+                video_codec: "h264",
+                audio_codec: "aac",
+                bitrate_kbps: 4800,
+                has_audio: true,
+                audio_channels: 2,
+                audio_sample_rate: 48000,
+              },
+              assets: [],
+              error_message: null,
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T01:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/jobs/job-1")) {
+        return jsonResponse({
+          id: "job-1",
+          project_id: "proj-1",
+          video_id: "vid-1",
+          job_type: "probe_metadata",
+          arq_job_id: "arq-1",
+          status: "completed",
+          stage: "completed",
+          percent: 100,
+          attempt: 1,
+          max_attempts: 3,
+          error_code: null,
+          error_detail: null,
+          started_at: "2026-12-16T00:00:10Z",
+          completed_at: "2026-12-16T00:00:15Z",
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:00:15Z",
+          events: [],
+        });
+      }
+      if (url.endsWith("/api/v1/jobs/job-1/events")) {
+        return jsonResponse([
+          {
+            id: "evt-1",
+            job_id: "job-1",
+            video_id: "vid-1",
+            status: "queued",
+            stage: "upload_completed",
+            message: "Source Uploaded and queued",
+            detail_json: null,
+            created_at: "2026-12-16T00:00:01Z",
+          },
+          {
+            id: "evt-2",
+            job_id: "job-1",
+            video_id: "vid-1",
+            status: "completed",
+            stage: "metadata_extracted",
+            message: "ffprobe metadata extracted",
+            detail_json: null,
+            created_at: "2026-12-16T00:00:15Z",
+          },
+        ]);
+      }
+      return jsonResponse({ error: { code: "not_found", message: "Not found" } }, 404);
+    });
 
     render(
       <DevPreviewProvider initialState="populated">
-        <ProjectDetailsView projectId="proj-1" />
+        <ProjectDetailsView projectId="proj-1" initialJobId="job-1" />
       </DevPreviewProvider>,
     );
 
+    await waitFor(() => {
+      expect(screen.getByText("Creator Workflow Walkthrough")).toBeInTheDocument();
+    });
+
     expect(screen.getByRole("heading", { level: 1, name: "Project proj-1" })).toBeInTheDocument();
-    expect(screen.getByText("Creator Workflow Walkthrough (Fixture)")).toBeInTheDocument();
 
     const sectionsNav = screen.getByRole("navigation", { name: "Project sections" });
     expect(within(sectionsNav).getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -99,12 +206,12 @@ describe("Step 3D ProjectDetailsView", () => {
     expect(screen.getByText("1920 × 1080 (16:9)")).toBeInTheDocument();
     expect(screen.getByText("30 fps")).toBeInTheDocument();
     expect(screen.getByText("h264")).toBeInTheDocument();
-    expect(screen.getByText("AAC · 2 ch")).toBeInTheDocument();
+    expect(screen.getByText("AAC · 2 ch · 48000 Hz")).toBeInTheDocument();
     expect(screen.getByText("4800 kbps")).toBeInTheDocument();
     expect(screen.getByText("150.0 MB")).toBeInTheDocument();
 
-    expect(screen.getByText("Source Uploaded")).toBeInTheDocument();
-    expect(screen.getByText("Pipeline Completed")).toBeInTheDocument();
+    expect(screen.getByText("Source Uploaded and queued")).toBeInTheDocument();
+    expect(screen.getByText("ffprobe metadata extracted")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy Project ID" }));
     await waitFor(() => {
@@ -113,15 +220,236 @@ describe("Step 3D ProjectDetailsView", () => {
     });
   });
 
-  it("renders failed pipeline state and Retry Failed Job (Preview) SuccessBanner for proj-4", () => {
-    render(
+  it("polls active processing job until completed and cleans up interval on unmount", async () => {
+    vi.useFakeTimers();
+    let jobCalls = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects/proj-poll")) {
+        const currentStatus = jobCalls >= 2 ? "completed" : "processing";
+        return jsonResponse({
+          id: "proj-poll",
+          workspace_id: "ws-1",
+          title: "Active Polling Project",
+          description: "Polls until done",
+          video_count: 1,
+          latest_job_status: currentStatus,
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-poll/videos")) {
+        const currentStatus = jobCalls >= 2 ? "completed" : "processing";
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-poll",
+              project_id: "proj-poll",
+              original_filename: "capture.mp4",
+              content_type: "video/mp4",
+              extension: ".mp4",
+              file_size_bytes: 2048,
+              sha256: "fff",
+              status: currentStatus,
+              storage_key: "projects/proj-poll/videos/vid-poll/source.mp4",
+              metadata: {
+                duration_ms: currentStatus === "completed" ? 60000 : null,
+                width: currentStatus === "completed" ? 1280 : null,
+                height: currentStatus === "completed" ? 720 : null,
+                fps: currentStatus === "completed" ? 60 : null,
+                aspect_ratio: currentStatus === "completed" ? "16:9" : null,
+                video_codec: currentStatus === "completed" ? "h264" : null,
+                audio_codec: currentStatus === "completed" ? "aac" : null,
+                bitrate_kbps: currentStatus === "completed" ? 2500 : null,
+                has_audio: currentStatus === "completed" ? true : null,
+                audio_channels: currentStatus === "completed" ? 2 : null,
+                audio_sample_rate: currentStatus === "completed" ? 44100 : null,
+              },
+              assets: [],
+              error_message: null,
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/jobs/job-poll")) {
+        jobCalls += 1;
+        const done = jobCalls >= 2;
+        return jsonResponse({
+          id: "job-poll",
+          project_id: "proj-poll",
+          video_id: "vid-poll",
+          job_type: "probe_metadata",
+          arq_job_id: "arq-poll",
+          status: done ? "completed" : "processing",
+          stage: done ? "completed" : "probing",
+          percent: done ? 100 : 50,
+          attempt: 1,
+          max_attempts: 3,
+          error_code: null,
+          error_detail: null,
+          started_at: "2026-12-16T00:00:00Z",
+          completed_at: done ? "2026-12-16T00:00:05Z" : null,
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:00:05Z",
+          events: [],
+        });
+      }
+      if (url.endsWith("/api/v1/jobs/job-poll/events")) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = render(
       <DevPreviewProvider initialState="populated">
-        <ProjectDetailsView projectId="proj-4" />
+        <ProjectDetailsView projectId="proj-poll" initialJobId="job-poll" />
       </DevPreviewProvider>,
     );
 
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Live Polling")).toBeInTheDocument();
+    expect(screen.getByText("Metadata extraction queued")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2600);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("1280 × 720 (16:9)")).toBeInTheDocument();
+    expect(screen.queryByText("Live Polling")).not.toBeInTheDocument();
+
+    unmount();
+  });
+
+  it("renders failed pipeline state and executes POST /api/v1/jobs/{jobId}/retry", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects/proj-4")) {
+        return jsonResponse({
+          id: "proj-4",
+          workspace_id: "ws-1",
+          title: "Field Camera Raw Capture 09",
+          description: "Failed capture test",
+          video_count: 1,
+          latest_job_status: "failed",
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-4/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-4",
+              project_id: "proj-4",
+              original_filename: "corrupt.mp4",
+              content_type: "video/mp4",
+              extension: ".mp4",
+              file_size_bytes: 512000,
+              sha256: "000",
+              status: "failed",
+              storage_key: null,
+              metadata: {
+                duration_ms: null,
+                width: null,
+                height: null,
+                fps: null,
+                aspect_ratio: null,
+                video_codec: null,
+                audio_codec: null,
+                bitrate_kbps: null,
+                has_audio: null,
+                audio_channels: null,
+                audio_sample_rate: null,
+              },
+              assets: [],
+              error_message: "moov atom not found in uploaded MP4 stream.",
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/jobs/job-4")) {
+        return jsonResponse({
+          id: "job-4",
+          project_id: "proj-4",
+          video_id: "vid-4",
+          job_type: "probe_metadata",
+          arq_job_id: "arq-4",
+          status: "failed",
+          stage: "ffprobe",
+          percent: 40,
+          attempt: 1,
+          max_attempts: 3,
+          error_code: "ffprobe_invalid_media",
+          error_detail: "moov atom not found in uploaded MP4 stream.",
+          started_at: "2026-12-16T00:00:00Z",
+          completed_at: null,
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:00:05Z",
+          events: [],
+        });
+      }
+      if (url.endsWith("/api/v1/jobs/job-4/events")) {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/api/v1/jobs/job-4/retry") && init?.method === "POST") {
+        return jsonResponse({
+          id: "job-4",
+          project_id: "proj-4",
+          video_id: "vid-4",
+          job_type: "probe_metadata",
+          arq_job_id: "arq-4-retry",
+          status: "queued",
+          stage: "queued",
+          percent: 0,
+          attempt: 2,
+          max_attempts: 3,
+          error_code: null,
+          error_detail: null,
+          started_at: null,
+          completed_at: null,
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:01:00Z",
+          events: [
+            {
+              id: "evt-retry",
+              job_id: "job-4",
+              video_id: "vid-4",
+              status: "queued",
+              stage: "retry_enqueued",
+              message: "Retry attempt 2 dispatched",
+              detail_json: null,
+              created_at: "2026-12-16T00:01:00Z",
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(
+      <DevPreviewProvider initialState="populated">
+        <ProjectDetailsView projectId="proj-4" initialJobId="job-4" />
+      </DevPreviewProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Field Camera Raw Capture 09")).toBeInTheDocument();
+    });
+
     expect(screen.getByRole("heading", { level: 1, name: "Project proj-4" })).toBeInTheDocument();
-    expect(screen.getByText("FAILED")).toBeInTheDocument();
+    expect(screen.getByText("failed")).toBeInTheDocument();
     expect(screen.getByText("Video metadata unavailable")).toBeInTheDocument();
     expect(
       screen.getAllByText(/moov atom not found in uploaded MP4 stream/i).length,
@@ -130,32 +458,36 @@ describe("Step 3D ProjectDetailsView", () => {
     const pipelineList = screen.getByRole("list", { name: "Pipeline stages" });
     expect(within(pipelineList).getByText("Failed")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry Failed Job (Preview)" }));
-    expect(
-      screen.getByText("Preview retry queued — connects to ARQ in Phase 3/4"),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Failed Job" }));
+    await waitFor(() => {
+      expect(screen.getByText("Retry queued for job job-4 (attempt 2).")).toBeInTheDocument();
+    });
   });
 
-  it("renders unknown-ID fallback with navigation back to Projects and proj-1", () => {
+  it("renders unknown-ID 404 fallback with navigation back to Projects and Upload", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ error: { code: "not_found", message: "Project not found" } }, 404),
+    );
+
     render(
       <DevPreviewProvider initialState="populated">
         <ProjectDetailsView projectId="proj-missing" />
       </DevPreviewProvider>,
     );
 
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Project not found" })).toBeInTheDocument();
+    });
     expect(
       screen.getByRole("heading", { level: 1, name: "Project proj-missing" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Project not found in controlled dev fixtures" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Return to Projects" })).toHaveAttribute(
       "href",
       "/projects",
     );
-    expect(screen.getByRole("link", { name: "Open Sample Project (proj-1)" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Upload New Video" })).toHaveAttribute(
       "href",
-      "/projects/proj-1",
+      "/upload",
     );
   });
 
@@ -167,6 +499,8 @@ describe("Step 3D ProjectDetailsView", () => {
     { state: "empty", expectedText: /No project details in empty preview mode/i },
     { state: "error", expectedText: /Unable to load project workspace/i },
   ])("honors DevPreviewProvider $state state on ProjectDetailsView", ({ state, expectedText }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({}, 404));
+
     render(
       <DevPreviewProvider initialState={state}>
         <ProjectDetailsView projectId="proj-1" />
@@ -174,11 +508,6 @@ describe("Step 3D ProjectDetailsView", () => {
     );
 
     expect(screen.getByText(expectedText)).toBeInTheDocument();
-
-    if (state === "error") {
-      fireEvent.click(screen.getByRole("button", { name: "Restore Preview" }));
-      expect(screen.getByRole("heading", { name: "Pipeline Stage Progress" })).toBeInTheDocument();
-    }
   });
 });
 
