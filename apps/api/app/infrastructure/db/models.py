@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import uuid
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
+from app.infrastructure.db.base import Base
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    """User identity table (dev placeholder in Phase 3; auth arrives in Phase 10)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    workspaces: Mapped[list[Workspace]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
+    projects: Mapped[list[Project]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
+
+
+class Workspace(Base):
+    """Workspace boundary owning creator projects."""
+
+    __tablename__ = "workspaces"
+    __table_args__ = (Index("ix_workspaces_owner_id", "owner_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    slug: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    owner: Mapped[User] = relationship(back_populates="workspaces")
+    projects: Mapped[list[Project]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
+
+
+class Project(Base):
+    """Creator project grouping uploaded videos and processing jobs."""
+
+    __tablename__ = "projects"
+    __table_args__ = (
+        Index("ix_projects_workspace_id", "workspace_id"),
+        Index("ix_projects_owner_id", "owner_id"),
+        Index("ix_projects_created_at", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    workspace: Mapped[Workspace] = relationship(back_populates="projects")
+    owner: Mapped[User] = relationship(back_populates="projects")
+    videos: Mapped[list[Video]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    jobs: Mapped[list[ProcessingJob]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class Video(Base):
+    """Uploaded source video record and extracted technical metadata."""
+
+    __tablename__ = "videos"
+    __table_args__ = (
+        UniqueConstraint("project_id", "sha256", name="uq_videos_project_sha256"),
+        CheckConstraint("file_size_bytes >= 0", name="videos_file_size_non_negative"),
+        CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="videos_duration_non_negative"),
+        CheckConstraint(
+            "status IN ('uploaded', 'queued', 'processing', 'completed', 'failed', 'cancelled')",
+            name="videos_status_valid",
+        ),
+        Index("ix_videos_project_id", "project_id"),
+        Index("ix_videos_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    extension: Mapped[str] = mapped_column(String(16), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=VideoStatus.UPLOADED.value, nullable=False
+    )
+    storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    aspect_ratio: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    video_codec: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    audio_codec: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    bitrate_kbps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    has_audio: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    audio_channels: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    audio_sample_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    project: Mapped[Project] = relationship(back_populates="videos")
+    assets: Mapped[list[VideoAsset]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
+    jobs: Mapped[list[ProcessingJob]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
+
+
+class VideoAsset(Base):
+    """Stored media artifact linked to a Video (source, audio, thumbnail, export)."""
+
+    __tablename__ = "video_assets"
+    __table_args__ = (
+        CheckConstraint("file_size_bytes >= 0", name="video_assets_file_size_non_negative"),
+        CheckConstraint(
+            "asset_kind IN ('source', 'audio', 'thumbnail', 'export')",
+            name="video_assets_kind_valid",
+        ),
+        Index("ix_video_assets_video_id", "video_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    asset_kind: Mapped[str] = mapped_column(
+        String(32), default=VideoAssetKind.SOURCE.value, nullable=False
+    )
+    storage_key: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    video: Mapped[Video] = relationship(back_populates="assets")
+
+
+class ProcessingJob(Base):
+    """Background ARQ job state for a Video."""
+
+    __tablename__ = "processing_jobs"
+    __table_args__ = (
+        CheckConstraint("percent >= 0 AND percent <= 100", name="processing_jobs_percent_range"),
+        CheckConstraint("attempt >= 1", name="processing_jobs_attempt_min"),
+        CheckConstraint(
+            "status IN ('uploaded', 'queued', 'processing', 'completed', 'failed', 'cancelled', 'retrying')",
+            name="processing_jobs_status_valid",
+        ),
+        Index("ix_processing_jobs_project_id", "project_id"),
+        Index("ix_processing_jobs_video_id", "video_id"),
+        Index("ix_processing_jobs_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    job_type: Mapped[str] = mapped_column(String(64), default="probe_metadata", nullable=False)
+    arq_job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=PipelineJobStatus.QUEUED.value, nullable=False
+    )
+    stage: Mapped[str] = mapped_column(String(64), default="queued", nullable=False)
+    percent: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    project: Mapped[Project] = relationship(back_populates="jobs")
+    video: Mapped[Video] = relationship(back_populates="jobs")
+    events: Mapped[list[JobEvent]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class JobEvent(Base):
+    """Immutable audit trail of stage transitions and failure details per job."""
+
+    __tablename__ = "job_events"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('uploaded', 'queued', 'processing', 'completed', 'failed', 'cancelled', 'retrying')",
+            name="job_events_status_valid",
+        ),
+        Index("ix_job_events_job_id_created_at", "job_id", "created_at"),
+        Index("ix_job_events_video_id", "video_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    stage: Mapped[str] = mapped_column(String(64), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    detail_json: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    job: Mapped[ProcessingJob] = relationship(back_populates="events")

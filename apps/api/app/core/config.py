@@ -42,6 +42,18 @@ class Settings(BaseSettings):
     arq_max_tries: int = Field(default=3, ge=1, le=10)
     arq_job_timeout_seconds: int = Field(default=60, ge=5, le=3600)
 
+    storage_backend: Literal["local", "s3"] = Field(default="local")
+    storage_root: str = Field(default="./storage", min_length=1)
+    s3_endpoint_url: str | None = Field(default=None)
+    s3_bucket: str | None = Field(default=None)
+    s3_region: str = Field(default="auto", min_length=1)
+    s3_access_key_id: str | None = Field(default=None)
+    s3_secret_access_key: str | None = Field(default=None)
+
+    max_upload_bytes: int = Field(default=2 * 1024 * 1024 * 1024, ge=1024)
+    max_video_duration_seconds: int = Field(default=7200, ge=1)
+    upload_chunk_size_bytes: int = Field(default=1024 * 1024, ge=4096, le=16 * 1024 * 1024)
+
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
     @field_validator("database_url")
