@@ -18,6 +18,7 @@ from app.domain.jobs import (
     JobState,
     PingJobPayload,
     ProbeMetadataJobPayload,
+    TranscribeAudioJobPayload,
 )
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,24 @@ class ArqJobDispatcher(JobDispatcher):
         return DispatchedJob(
             job_id=resolved_id,
             job_name="probe_video_metadata",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_transcribe_video_audio(
+        self, payload: TranscribeAudioJobPayload
+    ) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(payload.job_id)
+        job = await pool.enqueue_job(
+            "transcribe_video_audio",
+            payload.model_dump(mode="json"),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="transcribe_video_audio",
             state=JobState.PENDING,
             enqueued_at=datetime.now(timezone.utc),
         )

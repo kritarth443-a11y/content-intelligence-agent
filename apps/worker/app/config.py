@@ -4,7 +4,7 @@ from functools import lru_cache
 from typing import Literal
 
 from arq.connections import RedisSettings
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,13 +26,26 @@ class WorkerConfig(BaseSettings):
     redis_url: str = Field(default="redis://localhost:6379/0")
     storage_root: str = Field(default="./storage", min_length=1)
     arq_max_tries: int = Field(default=3, ge=1, le=10)
-    arq_job_timeout_seconds: int = Field(default=300, ge=5, le=3600)
+    arq_job_timeout_seconds: int = Field(default=600, ge=5, le=3600)
     ffprobe_timeout_seconds: float = Field(default=30.0, gt=1.0, le=300.0)
     ffmpeg_timeout_seconds: float = Field(default=120.0, gt=1.0, le=3600.0)
     min_free_disk_mb: int = Field(default=256, ge=0)
     media_temp_root: str | None = Field(default=None)
     stale_workspace_max_age_seconds: float = Field(default=3600.0, ge=60.0)
     max_video_duration_seconds: int = Field(default=7200, ge=1)
+
+    transcription_provider: Literal["faster_whisper", "fake", "mock"] = Field(
+        default="faster_whisper"
+    )
+    transcription_model_size: Literal["tiny", "base", "small", "medium"] = Field(default="base")
+    transcription_device: Literal["cpu", "cuda", "auto"] = Field(default="cpu")
+    transcription_compute_type: Literal["int8", "float16", "float32", "default"] = Field(
+        default="int8"
+    )
+    transcription_cpu_threads: int = Field(default=0, ge=0, le=128)
+    transcription_download_root: str | None = Field(default=None)
+    transcription_vad_filter: bool = Field(default=True)
+    transcription_timeout_seconds: float = Field(default=600.0, gt=5.0, le=3600.0)
 
     @field_validator("database_url")
     @classmethod
@@ -47,6 +60,14 @@ class WorkerConfig(BaseSettings):
         if not value.startswith(("redis://", "rediss://")):
             raise ValueError("REDIS_URL must use redis:// or rediss:// scheme.")
         return value
+
+    @model_validator(mode="after")
+    def reject_mock_providers_in_production(self) -> WorkerConfig:
+        if self.env == "production" and self.transcription_provider in {"fake", "mock"}:
+            raise ValueError(
+                "TRANSCRIPTION_PROVIDER cannot use mock/fake providers when ENV=production."
+            )
+        return self
 
     def to_redis_settings(self) -> RedisSettings:
         return RedisSettings.from_dsn(self.redis_url)

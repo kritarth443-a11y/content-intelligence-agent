@@ -13,6 +13,7 @@ from app.infrastructure.queue.arq_client import ArqJobDispatcher, RedisQueueMana
 from app.infrastructure.storage.base import StorageBackend
 from app.services.health_service import HealthService
 from app.services.project_service import ProjectService
+from app.services.transcript_service import TranscriptService
 from app.services.upload_service import UploadService
 from app.services.video_service import VideoService
 
@@ -80,3 +81,17 @@ def get_video_service(
     storage: StorageBackend = Depends(get_storage_backend),
 ) -> VideoService:
     return VideoService(session=session, storage=storage)
+
+
+def get_transcript_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    settings: Settings = Depends(get_app_settings),
+) -> TranscriptService:
+    return TranscriptService(
+        session=session,
+        storage=storage,
+        dispatcher=dispatcher,
+        settings=settings,
+    )

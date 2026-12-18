@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1.health import router as health_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.transcripts import router as transcripts_router
 from app.api.v1.uploads import router as uploads_router
 from app.api.v1.videos import router as videos_router
 
@@ -13,4 +14,5 @@ api_v1_router.include_router(health_router)
 api_v1_router.include_router(projects_router)
 api_v1_router.include_router(uploads_router)
 api_v1_router.include_router(videos_router)
+api_v1_router.include_router(transcripts_router)
 api_v1_router.include_router(jobs_router)

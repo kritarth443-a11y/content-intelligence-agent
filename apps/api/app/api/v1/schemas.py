@@ -5,7 +5,12 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
+from app.domain.ingestion import (
+    PipelineJobStatus,
+    TranscriptStatus,
+    VideoAssetKind,
+    VideoStatus,
+)
 
 
 class ProjectCreateRequest(BaseModel):
@@ -154,3 +159,59 @@ class ProcessingJobResponse(BaseModel):
 
 class JobRetryRequest(BaseModel):
     force: bool = False
+
+
+class TranscribeRequest(BaseModel):
+    language_hint: str | None = Field(default=None, min_length=2, max_length=16)
+    vad_filter: bool = True
+
+
+class TranscriptTriggerResponse(BaseModel):
+    transcript_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    job_id: uuid.UUID
+    arq_job_id: str | None = None
+    status: TranscriptStatus
+    job_status: PipelineJobStatus
+    already_active: bool = False
+
+
+class TranscriptSegmentResponse(BaseModel):
+    id: uuid.UUID
+    segment_index: int
+    start_ms: int
+    end_ms: int
+    text: str
+    language: str | None = None
+    avg_logprob: float | None = None
+    confidence: float | None = None
+    no_speech_prob: float | None = None
+    speaker_label: str | None = None
+
+
+class TranscriptDetailResponse(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    video_id: uuid.UUID
+    audio_asset_id: uuid.UUID | None = None
+    provider: str
+    model_name: str
+    language: str | None = None
+    language_probability: float | None = None
+    status: TranscriptStatus
+    duration_ms: int | None = None
+    segment_count: int = 0
+    word_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
+    limitation_note: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    active_job_id: uuid.UUID | None = None
+    active_job_status: PipelineJobStatus | None = None
+    created_at: datetime
+    updated_at: datetime
+    segments: list[TranscriptSegmentResponse] = Field(default_factory=list)
+    total_segments: int = 0
+    limit: int = 50
+    offset: int = 0

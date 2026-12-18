@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.config import get_worker_config
 from app.jobs.health_ping import ping_job
 from app.jobs.probe_metadata import probe_video_metadata
+from app.jobs.transcribe_audio import transcribe_video_audio
 from app.logging import configure_worker_logging
 from app.media.workspace import sweep_stale_workspaces
 
@@ -29,14 +30,32 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["media_temp_root"] = _config.media_temp_root
     ctx["max_video_duration_seconds"] = _config.max_video_duration_seconds
     ctx["max_tries"] = _config.arq_max_tries
+    ctx["transcription_provider"] = _config.transcription_provider
+    ctx["transcription_model_size"] = _config.transcription_model_size
+    ctx["transcription_device"] = _config.transcription_device
+    ctx["transcription_compute_type"] = _config.transcription_compute_type
+    ctx["transcription_cpu_threads"] = _config.transcription_cpu_threads
+    ctx["transcription_download_root"] = _config.transcription_download_root
+    ctx["transcription_vad_filter"] = _config.transcription_vad_filter
+    ctx["transcription_timeout_seconds"] = _config.transcription_timeout_seconds
     temp_root = Path(_config.media_temp_root) if _config.media_temp_root else None
     swept = sweep_stale_workspaces(
         temp_root,
         max_age_seconds=_config.stale_workspace_max_age_seconds,
     )
+    swept_transcribe = sweep_stale_workspaces(
+        temp_root,
+        max_age_seconds=_config.stale_workspace_max_age_seconds,
+        prefix="cia_transcribe_",
+    )
     logger.info(
         "ARQ worker started",
-        extra={"extra_fields": {"max_tries": _config.arq_max_tries, "swept_workspaces": swept}},
+        extra={
+            "extra_fields": {
+                "max_tries": _config.arq_max_tries,
+                "swept_workspaces": swept + swept_transcribe,
+            }
+        },
     )
 
 
@@ -50,7 +69,7 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     """ARQ WorkerSettings entrypoint (`arq app.main.WorkerSettings`)."""
 
-    functions = [ping_job, probe_video_metadata]
+    functions = [ping_job, probe_video_metadata, transcribe_video_audio]
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries
     job_timeout = _config.arq_job_timeout_seconds

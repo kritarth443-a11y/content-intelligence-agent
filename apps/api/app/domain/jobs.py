@@ -33,6 +33,19 @@ class ProbeMetadataJobPayload(BaseModel):
     storage_key: str = Field(min_length=1, max_length=512)
 
 
+class TranscribeAudioJobPayload(BaseModel):
+    """Phase 5 ARQ job payload for running speech transcription on extracted audio."""
+
+    job_id: uuid.UUID
+    transcript_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    audio_asset_id: uuid.UUID | None = None
+    audio_storage_key: str = Field(min_length=1, max_length=512)
+    language_hint: str | None = Field(default=None, max_length=16)
+    vad_filter: bool = True
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -51,4 +64,10 @@ class JobDispatcher(Protocol):
 
     async def enqueue_probe_metadata(self, payload: ProbeMetadataJobPayload) -> DispatchedJob:
         """Enqueue a Phase 3 FFprobe metadata extraction job."""
+        ...
+
+    async def enqueue_transcribe_video_audio(
+        self, payload: TranscribeAudioJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 5 speech-to-text transcription job."""
         ...
