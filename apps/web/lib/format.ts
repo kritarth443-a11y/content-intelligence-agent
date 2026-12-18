@@ -70,3 +70,44 @@ export function formatUtcTimestamp(iso: string): string {
   }
   return parsed.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
+
+export function parseTimestampToMs(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+  }
+
+  const parts = trimmed.split(":");
+  if (parts.length !== 2 && parts.length !== 3) {
+    return null;
+  }
+  if (!parts.every((part) => /^\d+$/.test(part))) {
+    return null;
+  }
+
+  const numbers = parts.map(Number);
+  if (parts.length === 2) {
+    const [minutes, seconds] = numbers;
+    if (seconds === undefined || minutes === undefined || seconds >= 60) {
+      return null;
+    }
+    return (minutes * 60 + seconds) * 1000;
+  }
+
+  const [hours, minutes, seconds] = numbers;
+  if (
+    hours === undefined ||
+    minutes === undefined ||
+    seconds === undefined ||
+    minutes >= 60 ||
+    seconds >= 60
+  ) {
+    return null;
+  }
+  return (hours * 3600 + minutes * 60 + seconds) * 1000;
+}

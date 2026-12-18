@@ -25,7 +25,7 @@ Track active technical blockers, host environment constraints, and deferred risk
 
 5. **Frontend `node_modules` Cleared on Host (`apps/web/node_modules/` Absent)**
    - **Observed:** `apps/web/node_modules/` and `apps/web/.next/` were intentionally reclaimed from `C:` after pushing Phase 2 so heavy JS dependencies live in GitHub Codespaces / Docker rather than consuming tight local disk space.
-   - **Impact:** After Phase 3 Step 3C, Phase 5 Step 3C, and Phase 6 Step 6C frontend API wiring, `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, and `npm run build` are `DEFERRED` until executed inside GitHub Codespaces or the `web` Docker container.
+   - **Impact:** After Phase 3 Step 3C, Phase 5 Step 3C, Phase 6 Step 6C, and Phase 7 Step 7C frontend API wiring, `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, and `npm run build` are `DEFERRED` until executed inside GitHub Codespaces or the `web` Docker container.
 
 6. **No Active Antigravity Workspace Selected**
    - **Impact:** Workspace-level auto-discovery of `.agents/skills/` and `AGENTS.md` is most reliable when `content-intelligence-agent` is opened as the active workspace.
@@ -42,3 +42,7 @@ Track active technical blockers, host environment constraints, and deferred risk
 9. **Live LLM Provider Evaluation, Map-Reduce Long-Video Eval & Phase 6 Postgres Migration (`RUNTIME PENDING`)**
    - **Observed:** No live external Gemini/OpenAI-compatible API calls are executed in automated CI or local host tests (`FakeLLMProvider` and mocked async sessions validate engine, repair, grounding, and budgets offline).
    - **Deferred Live Verification:** Alembic `0004_phase6_content_intelligence_tables` `upgrade`/`downgrade` against PostgreSQL, containerized `test_intelligence_pipeline` (`arq`) + `test_intelligence_api` (`pydantic_settings`) suites, live `GEMINI_API_KEY` / OpenAI-compatible HTTP provider capability & cost benchmark on real multi-chunk long creator videos, and live end-to-end UI `AnalysisView` flow (`Generate Content Intelligence` → polling → timestamp jump → `Approve`/`Dismiss` human review) remain `RUNTIME PENDING` until executed in GitHub Codespaces or Docker.
+
+10. **Phase 7 Postgres Migration, Live ARQ Clip Discovery & `ClipsView` Runtime (`RUNTIME PENDING`)**
+   - **Observed:** Checkpoint 7A–7C unit tests validate candidate generation, sentence-safe boundary refinement, 7-dimension weighted rubric math, IoU/containment deduplication, budget caps, JSON repair, and API math offline; host Python lacks `arq` and `pydantic_settings`, and `apps/web/node_modules/` is absent on `C:`.
+   - **Deferred Live Verification:** Alembic `0005_phase7_clip_intelligence_tables` `upgrade`/`downgrade` against PostgreSQL, containerized `ClipService` (`test_boundary_update_reset_and_review`) + ARQ `discover_video_clips` integration tests, live end-to-end `POST /videos/{id}/clips/discover` → worker scoring → `PATCH /boundaries` → `POST /reset-boundaries` → `PATCH /review` → `GET /clips/usage` persistence in PostgreSQL/Redis, and `ClipsView` `tsc`/`eslint`/`vitest`/`next build` checks remain `RUNTIME PENDING` / `DEFERRED` until run in GitHub Codespaces or Docker.

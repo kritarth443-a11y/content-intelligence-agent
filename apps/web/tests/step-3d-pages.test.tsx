@@ -1124,86 +1124,448 @@ describe("Step 3D AnalysisView", () => {
 });
 
 describe("Step 3D ClipsView", () => {
-  it("switches projects, renders ranked clip cards with all 7 signals, validates boundaries, toggles approval, and makes zero viral guarantees", () => {
+  it("loads live Phase 7 clip candidates with 7 signals, edits/resets boundaries, reviews decisions, and neutralizes script tags", async () => {
+    let currentReviewStatus: "pending" | "approved" | "rejected" = "pending";
+    let currentStartMs = 90000;
+    let currentEndMs = 136000;
+    let currentOverallScore = 88.0;
+    let currentDurationScore = 100.0;
+    let currentAdjusted = false;
+
+    const buildCandidate = () => ({
+      id: "clip-1",
+      clip_run_id: "run-1",
+      video_id: "vid-1",
+      project_id: "proj-1",
+      rank_order: 1,
+      candidate_index: 0,
+      source_type: "analysis_moment",
+      start_ms: currentStartMs,
+      end_ms: currentEndMs,
+      original_start_ms: 90000,
+      original_end_ms: 136000,
+      duration_ms: currentEndMs - currentStartMs,
+      title_hint: "Lock Audio Gain Before Touching Camera Exposure <script>alert(3)</script>",
+      opening_hook_excerpt: "Lock your audio headroom before dialing exposure.",
+      transcript_excerpt: "Lock your audio headroom before dialing exposure so speech peaks never clip.",
+      segment_ids: ["seg-1"],
+      structure_markers: {
+        opening_start_ms: currentStartMs,
+        opening_end_ms: currentStartMs + 8000,
+        context_start_ms: currentStartMs + 8000,
+        context_end_ms: currentStartMs + 16000,
+        main_point_start_ms: currentStartMs + 16000,
+        main_point_end_ms: currentEndMs - 8000,
+        ending_start_ms: currentEndMs - 8000,
+        ending_end_ms: currentEndMs,
+      },
+      signals: {
+        hook_strength: 90,
+        context_completeness: 88,
+        standalone_value: 86,
+        information_density: 85,
+        storytelling_quality: 84,
+        opening_and_ending_quality: 90,
+        duration_suitability: currentDurationScore,
+        score_reasoning: {
+          hook_strength: "Opens with a concrete creator mistake.",
+        },
+      },
+      overall_score: currentOverallScore,
+      strengths: ["Clear action before camera tuning."],
+      weaknesses: ["Assumes creator already understands manual exposure."],
+      boundary_warnings: [],
+      overlap_warnings: [],
+      is_suppressed: false,
+      suppressed_by_candidate_id: null,
+      suppression_reason: null,
+      review_status: currentReviewStatus,
+      reviewed_at: currentReviewStatus === "pending" ? null : "2026-12-18T00:00:00Z",
+      boundary_adjusted: currentAdjusted,
+      created_at: "2026-12-18T00:00:00Z",
+      updated_at: "2026-12-18T00:00:00Z",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (url.endsWith("/api/v1/projects")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "proj-1",
+              workspace_id: "ws-1",
+              title: "Creator Studio Workflow",
+              description: "",
+              video_count: 1,
+              latest_job_status: "completed",
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-1/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-1",
+              project_id: "proj-1",
+              filename: "studio-ep1.mp4",
+              content_type: "video/mp4",
+              file_size_bytes: 1024000,
+              duration_ms: 420000,
+              status: "completed",
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-1/clips/status")) {
+        return jsonResponse({
+          clip_run_id: "run-1",
+          workspace_id: "ws-1",
+          project_id: "proj-1",
+          video_id: "vid-1",
+          transcript_id: "tr-1",
+          analysis_id: "an-1",
+          status: "completed",
+          provider: "gemini",
+          model: "gemini-2.5-flash",
+          prompt_version: "p7-v1",
+          schema_version: "1.0.0",
+          source_mode: "analysis_plus_transcript",
+          target_min_duration_ms: 20000,
+          target_max_duration_ms: 60000,
+          max_candidates: 12,
+          input_fingerprint: "fp-1",
+          candidate_count: 1,
+          suppressed_count: 0,
+          rubric_weights: {},
+          warnings: [],
+          error_code: null,
+          error_message: null,
+          job_id: "job-clip-1",
+          job_status: "completed",
+          job_stage: "completed",
+          job_percent: 100,
+          created_at: "2026-12-18T00:00:00Z",
+          updated_at: "2026-12-18T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-1/clips/usage")) {
+        return jsonResponse({
+          video_id: "vid-1",
+          clip_run_id: "run-1",
+          call_count: 1,
+          total_input_tokens: 900,
+          total_output_tokens: 320,
+          total_estimated_cost_usd: "0.00032700",
+          by_stage: [],
+          records: [],
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-1/clips/clip-1/boundaries") && method === "PATCH") {
+        currentStartMs = 94000;
+        currentEndMs = 124000;
+        currentOverallScore = 87.5;
+        currentDurationScore = 100.0;
+        currentAdjusted = true;
+        return jsonResponse(buildCandidate());
+      }
+      if (url.includes("/api/v1/videos/vid-1/clips/clip-1/reset-boundaries") && method === "POST") {
+        currentStartMs = 90000;
+        currentEndMs = 136000;
+        currentOverallScore = 88.0;
+        currentAdjusted = false;
+        return jsonResponse(buildCandidate());
+      }
+      if (url.includes("/api/v1/videos/vid-1/clips/clip-1/review") && method === "PATCH") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { decision: "approved" | "rejected" | "pending" };
+        currentReviewStatus = body.decision;
+        return jsonResponse(buildCandidate());
+      }
+      if (url.includes("/api/v1/videos/vid-1/clips")) {
+        return jsonResponse({
+          run: {
+            clip_run_id: "run-1",
+            workspace_id: "ws-1",
+            project_id: "proj-1",
+            video_id: "vid-1",
+            transcript_id: "tr-1",
+            analysis_id: "an-1",
+            status: "completed",
+            provider: "gemini",
+            model: "gemini-2.5-flash",
+            prompt_version: "p7-v1",
+            schema_version: "1.0.0",
+            source_mode: "analysis_plus_transcript",
+            target_min_duration_ms: 20000,
+            target_max_duration_ms: 60000,
+            max_candidates: 12,
+            input_fingerprint: "fp-1",
+            candidate_count: 1,
+            suppressed_count: 0,
+            rubric_weights: {},
+            warnings: [],
+            error_code: null,
+            error_message: null,
+            job_id: "job-clip-1",
+            job_status: "completed",
+            job_stage: "completed",
+            job_percent: 100,
+            created_at: "2026-12-18T00:00:00Z",
+            updated_at: "2026-12-18T00:00:00Z",
+          },
+          total_active: 1,
+          total_suppressed: 0,
+          items: [buildCandidate()],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
     render(
       <DevPreviewProvider initialState="populated">
         <ClipsView />
       </DevPreviewProvider>,
     );
 
+    await waitFor(() => {
+      expect(screen.getByText("Rank #1")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Overall 88.0/100")).toBeInTheDocument();
+    expect(screen.getByText(/900 in \/ 320 out · \$0\.000327 \(1 calls\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Explainable Scoring & Scope Notice/i)).toBeInTheDocument();
     expect(screen.queryByText(/viral guarantee/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Explainable Scoring Indicators")).toBeInTheDocument();
+    expect(document.querySelectorAll("script").length).toBe(0);
 
-    expect(screen.getByText("Rank #1")).toBeInTheDocument();
-    expect(screen.getByText("Rank #2")).toBeInTheDocument();
-    expect(screen.getByText("Rank #3")).toBeInTheDocument();
-    expect(screen.getByText("Composite 88/100")).toBeInTheDocument();
+    const card = screen.getByText("Rank #1").closest("section, div[aria-labelledby]") as HTMLElement;
+    expect(card).not.toBeNull();
 
-    // All 7 explainable signal dimension labels must be rendered
+    // All 7 explainable score labels rendered
     for (const signalKey of CLIP_SIGNAL_KEYS) {
-      const label = CLIP_SIGNAL_METADATA[signalKey].label;
-      expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(3);
+      expect(
+        within(card).getByText(new RegExp(CLIP_SIGNAL_METADATA[signalKey].label, "i")),
+      ).toBeInTheDocument();
     }
 
-    // Boundary adjustment validation + live duration update + reset on first clip card
-    const firstClipHeading = screen.getByRole("heading", {
-      name: "Lock Audio Gain Before Touching Camera Exposure",
-    });
-    const firstCard = firstClipHeading.closest("section, div[aria-labelledby]") as HTMLElement;
-    expect(firstCard).not.toBeNull();
-
-    const startInput = within(firstCard).getByLabelText("Start timestamp");
-    const endInput = within(firstCard).getByLabelText("End timestamp");
-
-    expect(within(firstCard).getByText("Preview duration: 46s")).toBeInTheDocument();
-
-    // Invalid range (start >= end)
-    fireEvent.change(startInput, { target: { value: "03:00" } });
-    expect(within(firstCard).getByRole("alert")).toHaveTextContent(
+    // Invalid boundary range shows alert
+    const startInput = within(card).getByLabelText("Start timestamp");
+    const endInput = within(card).getByLabelText("End timestamp");
+    fireEvent.change(startInput, { target: { value: "05:00" } });
+    expect(within(card).getByRole("alert")).toHaveTextContent(
       /End timestamp must be strictly greater than start timestamp/i,
     );
 
-    // Valid edit updates live duration
+    // Valid edit + Save Boundaries + Reset Boundaries
     fireEvent.change(startInput, { target: { value: "01:34" } });
     fireEvent.change(endInput, { target: { value: "02:04" } });
-    expect(within(firstCard).queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(firstCard).getByText("Preview duration: 30s")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Save Boundaries" }));
+    await waitFor(() => {
+      expect(within(card).getByText("Overall 87.5/100")).toBeInTheDocument();
+    });
 
-    // Reset restores original duration
-    fireEvent.click(within(firstCard).getByRole("button", { name: "Reset Boundaries" }));
-    expect(within(firstCard).getByText("Preview duration: 46s")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Reset Boundaries" }));
+    await waitFor(() => {
+      expect(within(card).getByText("Overall 88.0/100")).toBeInTheDocument();
+    });
 
-    // Approve / Reject toggle updates aria-pressed and displays SuccessBanner
-    const approveBtn = within(firstCard).getByRole("button", { name: "Approve" });
-    const rejectBtn = within(firstCard).getByRole("button", { name: "Reject" });
-    expect(approveBtn).toHaveAttribute("aria-pressed", "true");
-    expect(rejectBtn).toHaveAttribute("aria-pressed", "false");
+    // Creator Approve / Reject buttons persist via API
+    fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+    await waitFor(() => {
+      expect(within(card).getByRole("button", { name: "Approve" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+  });
 
-    fireEvent.click(rejectBtn);
-    expect(rejectBtn).toHaveAttribute("aria-pressed", "true");
-    expect(approveBtn).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.getByText(
-        'Clip rejected: "Lock Audio Gain Before Touching Camera Exposure" (Phase 2 local preview).',
-      ),
-    ).toBeInTheDocument();
+  it("triggers clip discovery, polls until completed, and cleans up polling timer on unmount", async () => {
+    vi.useFakeTimers();
+    let statusCalls = 0;
 
-    fireEvent.click(approveBtn);
-    expect(approveBtn).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByText(
-        'Clip approved: "Lock Audio Gain Before Touching Camera Exposure" (Phase 2 local preview).',
-      ),
-    ).toBeInTheDocument();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/projects")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "proj-c",
+              workspace_id: "ws-1",
+              title: "Clips Poll Project",
+              description: "",
+              video_count: 1,
+              latest_job_status: "completed",
+              created_at: "2026-12-18T00:00:00Z",
+              updated_at: "2026-12-18T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-c/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-c",
+              project_id: "proj-c",
+              filename: "episode.mp4",
+              content_type: "video/mp4",
+              file_size_bytes: 512000,
+              duration_ms: 180000,
+              status: "completed",
+              created_at: "2026-12-18T00:00:00Z",
+              updated_at: "2026-12-18T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-c/clips/discover") && method === "POST") {
+        return jsonResponse(
+          {
+            clip_run_id: "run-new",
+            transcript_id: "tr-c",
+            analysis_id: null,
+            video_id: "vid-c",
+            project_id: "proj-c",
+            job_id: "job-clip-new",
+            arq_job_id: "arq-1",
+            status: "queued",
+            job_status: "queued",
+            already_active: false,
+          },
+          202,
+        );
+      }
+      if (url.includes("/api/v1/videos/vid-c/clips/status")) {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return jsonResponse({}, 404);
+        }
+        const done = statusCalls >= 3;
+        return jsonResponse({
+          clip_run_id: "run-new",
+          workspace_id: "ws-1",
+          project_id: "proj-c",
+          video_id: "vid-c",
+          transcript_id: "tr-c",
+          analysis_id: null,
+          status: done ? "completed" : "processing",
+          provider: "gemini",
+          model: "gemini-2.5-flash",
+          prompt_version: "p7-v1",
+          schema_version: "1.0.0",
+          source_mode: "transcript_fallback",
+          target_min_duration_ms: 20000,
+          target_max_duration_ms: 60000,
+          max_candidates: 12,
+          input_fingerprint: "fp-c",
+          candidate_count: 0,
+          suppressed_count: 0,
+          rubric_weights: {},
+          warnings: [],
+          error_code: null,
+          error_message: null,
+          job_id: "job-clip-new",
+          job_status: done ? "completed" : "processing",
+          job_stage: done ? "completed" : "scoring_candidates",
+          job_percent: done ? 100 : 55,
+          created_at: "2026-12-18T00:00:00Z",
+          updated_at: "2026-12-18T00:00:02Z",
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-c/clips/usage")) {
+        return jsonResponse({
+          video_id: "vid-c",
+          clip_run_id: "run-new",
+          call_count: 1,
+          total_input_tokens: 400,
+          total_output_tokens: 150,
+          total_estimated_cost_usd: "0.00015000",
+          by_stage: [],
+          records: [],
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-c/clips")) {
+        return jsonResponse({
+          run: {
+            clip_run_id: "run-new",
+            workspace_id: "ws-1",
+            project_id: "proj-c",
+            video_id: "vid-c",
+            transcript_id: "tr-c",
+            analysis_id: null,
+            status: "completed",
+            provider: "gemini",
+            model: "gemini-2.5-flash",
+            prompt_version: "p7-v1",
+            schema_version: "1.0.0",
+            source_mode: "transcript_fallback",
+            target_min_duration_ms: 20000,
+            target_max_duration_ms: 60000,
+            max_candidates: 12,
+            input_fingerprint: "fp-c",
+            candidate_count: 0,
+            suppressed_count: 0,
+            rubric_weights: {},
+            warnings: [],
+            error_code: null,
+            error_message: null,
+            job_id: "job-clip-new",
+            job_status: "completed",
+            job_stage: "completed",
+            job_percent: 100,
+            created_at: "2026-12-18T00:00:00Z",
+            updated_at: "2026-12-18T00:00:02Z",
+          },
+          total_active: 0,
+          total_suppressed: 0,
+          items: [],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
 
-    // Switch project selector to proj-2
-    const projectSelect = screen.getByLabelText("Project") as HTMLSelectElement;
-    fireEvent.change(projectSelect, { target: { value: "proj-2" } });
-    expect(
-      screen.getByText("Why Explainable Clip Signals Beat Black-Box Scores"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Composite 82/100")).toBeInTheDocument();
-    expect(screen.queryByText("Rank #3")).not.toBeInTheDocument();
+    const { unmount } = render(
+      <DevPreviewProvider initialState="populated">
+        <ClipsView />
+      </DevPreviewProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const discoverButtons = screen.getAllByRole("button", { name: "Discover Clip Candidates" });
+    fireEvent.click(discoverButtons[0] as HTMLElement);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Clip discovery job job-clip-new queued.")).toBeInTheDocument();
+    expect(screen.getByText(/Live Polling/i)).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2600);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/Live Polling/i)).not.toBeInTheDocument();
+    unmount();
   });
 
   it.each<{ state: PreviewState; expectedText: RegExp }>([
@@ -1214,6 +1576,8 @@ describe("Step 3D ClipsView", () => {
     { state: "empty", expectedText: /No clip candidates in empty preview mode/i },
     { state: "error", expectedText: /Unable to load clip candidates/i },
   ])("honors DevPreviewProvider $state state on ClipsView", ({ state, expectedText }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({ items: [], total: 0 }));
+
     render(
       <DevPreviewProvider initialState={state}>
         <ClipsView />
@@ -1221,11 +1585,6 @@ describe("Step 3D ClipsView", () => {
     );
 
     expect(screen.getByText(expectedText)).toBeInTheDocument();
-
-    if (state === "error") {
-      fireEvent.click(screen.getByRole("button", { name: "Restore Preview" }));
-      expect(screen.getByText("Explainable Scoring Indicators")).toBeInTheDocument();
-    }
   });
 });
 

@@ -249,14 +249,21 @@ describe("Route pages", () => {
     ).toHaveAttribute("href", "/clips?project=proj-1");
   });
 
-  it("renders ClipsPage with 7-signal explainability and zero viral guarantee claims", () => {
+  it("renders ClipsPage wired to live Phase 7 clip intelligence", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
     render(<ClipsPage />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Clip Candidates" })).toBeInTheDocument();
-    expect(screen.getByText("Explainable Scoring Indicators")).toBeInTheDocument();
-    expect(
-      screen.getAllByRole("heading", { name: "7-Dimension Explainable Score Breakdown" }).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getByText("Phase 7 Live API")).toBeInTheDocument();
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+    expect(screen.getByLabelText("Video")).toBeInTheDocument();
     expect(screen.queryByText(/viral guarantee/i)).not.toBeInTheDocument();
   });
 

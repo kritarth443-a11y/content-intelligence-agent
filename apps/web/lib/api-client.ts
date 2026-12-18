@@ -860,3 +860,262 @@ export async function getAnalysisUsage(
     { method: "GET", signal },
   );
 }
+
+export type ApiClipRunStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "retrying";
+
+export type ApiClipSourceType =
+  | "analysis_moment"
+  | "topic_segment"
+  | "transcript_fallback";
+
+export type ApiClipReviewStatus = "pending" | "approved" | "rejected";
+
+export interface ApiDiscoverClipsRequest {
+  analysis_id?: string | null;
+  target_min_duration_ms?: number;
+  target_max_duration_ms?: number;
+  max_candidates?: number;
+}
+
+export interface ApiClipRunTriggerResponse {
+  clip_run_id: string;
+  transcript_id: string;
+  analysis_id: string | null;
+  video_id: string;
+  project_id: string;
+  job_id: string;
+  arq_job_id: string | null;
+  status: ApiClipRunStatus;
+  job_status: ApiJobStatus;
+  already_active: boolean;
+}
+
+export interface ApiClipRunSummary {
+  clip_run_id: string;
+  workspace_id: string;
+  project_id: string;
+  video_id: string;
+  transcript_id: string;
+  analysis_id: string | null;
+  status: ApiClipRunStatus;
+  provider: string;
+  model: string;
+  prompt_version: string;
+  schema_version: string;
+  source_mode: string;
+  target_min_duration_ms: number;
+  target_max_duration_ms: number;
+  max_candidates: number;
+  input_fingerprint: string | null;
+  candidate_count: number;
+  suppressed_count: number;
+  rubric_weights: Record<string, number>;
+  warnings: string[];
+  error_code: string | null;
+  error_message: string | null;
+  job_id: string | null;
+  job_status: ApiJobStatus | null;
+  job_stage: string | null;
+  job_percent: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiClipStructureMarkers {
+  opening_start_ms: number;
+  opening_end_ms: number;
+  context_start_ms: number;
+  context_end_ms: number;
+  main_point_start_ms: number;
+  main_point_end_ms: number;
+  ending_start_ms: number;
+  ending_end_ms: number;
+}
+
+export interface ApiClipRubricSignals {
+  hook_strength: number;
+  context_completeness: number;
+  standalone_value: number;
+  information_density: number;
+  storytelling_quality: number;
+  opening_and_ending_quality: number;
+  duration_suitability: number;
+  score_reasoning: Record<string, string>;
+}
+
+export interface ApiClipCandidate {
+  id: string;
+  clip_run_id: string;
+  video_id: string;
+  project_id: string;
+  rank_order: number;
+  candidate_index: number;
+  source_type: ApiClipSourceType;
+  start_ms: number;
+  end_ms: number;
+  original_start_ms: number;
+  original_end_ms: number;
+  duration_ms: number;
+  title_hint: string;
+  opening_hook_excerpt: string;
+  transcript_excerpt: string;
+  segment_ids: string[];
+  structure_markers: ApiClipStructureMarkers;
+  signals: ApiClipRubricSignals;
+  overall_score: number;
+  strengths: string[];
+  weaknesses: string[];
+  boundary_warnings: string[];
+  overlap_warnings: string[];
+  is_suppressed: boolean;
+  suppressed_by_candidate_id: string | null;
+  suppression_reason: string | null;
+  review_status: ApiClipReviewStatus;
+  reviewed_at: string | null;
+  boundary_adjusted: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiClipCandidateListResponse {
+  run: ApiClipRunSummary;
+  total_active: number;
+  total_suppressed: number;
+  items: ApiClipCandidate[];
+}
+
+export interface ApiClipRunUsageSummary {
+  video_id: string;
+  clip_run_id: string | null;
+  call_count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_estimated_cost_usd: string | number;
+  by_stage: ApiLLMUsageStageBreakdown[];
+  records: ApiLLMUsageRecord[];
+}
+
+export async function triggerClipDiscovery(
+  videoId: string,
+  payload?: ApiDiscoverClipsRequest,
+  signal?: AbortSignal,
+): Promise<ApiClipRunTriggerResponse> {
+  return requestJson<ApiClipRunTriggerResponse>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips/discover`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+      signal,
+    },
+  );
+}
+
+export async function getClipRunStatus(
+  videoId: string,
+  runId?: string,
+  signal?: AbortSignal,
+): Promise<ApiClipRunSummary> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return requestJson<ApiClipRunSummary>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips/status${query}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function listClipCandidates(
+  videoId: string,
+  params?: {
+    run_id?: string;
+    review_status?: ApiClipReviewStatus;
+    include_suppressed?: boolean;
+    min_score?: number;
+    sort_by?: "rank_order" | "overall_score" | "start_ms";
+  },
+  signal?: AbortSignal,
+): Promise<ApiClipCandidateListResponse> {
+  const query = new URLSearchParams();
+  if (params?.run_id) {
+    query.set("run_id", params.run_id);
+  }
+  if (params?.review_status) {
+    query.set("review_status", params.review_status);
+  }
+  if (params?.include_suppressed !== undefined) {
+    query.set("include_suppressed", String(params.include_suppressed));
+  }
+  if (params?.min_score !== undefined) {
+    query.set("min_score", String(params.min_score));
+  }
+  if (params?.sort_by) {
+    query.set("sort_by", params.sort_by);
+  }
+  const suffix = query.toString();
+  return requestJson<ApiClipCandidateListResponse>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips${suffix ? `?${suffix}` : ""}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function updateClipBoundaries(
+  videoId: string,
+  clipId: string,
+  payload: { start_ms: number; end_ms: number; snap_to_segments?: boolean },
+  signal?: AbortSignal,
+): Promise<ApiClipCandidate> {
+  return requestJson<ApiClipCandidate>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips/${encodeURIComponent(clipId)}/boundaries`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function resetClipBoundaries(
+  videoId: string,
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiClipCandidate> {
+  return requestJson<ApiClipCandidate>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips/${encodeURIComponent(clipId)}/reset-boundaries`,
+    {
+      method: "POST",
+      signal,
+    },
+  );
+}
+
+export async function reviewClipCandidate(
+  videoId: string,
+  clipId: string,
+  payload: { decision: ApiClipReviewStatus },
+  signal?: AbortSignal,
+): Promise<ApiClipCandidate> {
+  return requestJson<ApiClipCandidate>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips/${encodeURIComponent(clipId)}/review`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function getClipUsageSummary(
+  videoId: string,
+  runId?: string,
+  signal?: AbortSignal,
+): Promise<ApiClipRunUsageSummary> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return requestJson<ApiClipRunUsageSummary>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/clips/usage${query}`,
+    { method: "GET", signal },
+  );
+}
