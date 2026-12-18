@@ -7,15 +7,20 @@ import math
 from pathlib import Path
 from typing import Any
 
+from app.media.errors import MediaProcessingError
 
-class FFprobeError(Exception):
-    """Base error raised when FFprobe inspection fails."""
 
-    def __init__(self, code: str, message: str, retryable: bool = False) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.retryable = retryable
+class FFprobeError(MediaProcessingError):
+    """Error raised when FFprobe inspection fails."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        retryable: bool = False,
+        stage: str | None = "probing_metadata",
+    ) -> None:
+        super().__init__(code, message, retryable=retryable, stage=stage)
 
 
 @dataclass(frozen=True, slots=True)

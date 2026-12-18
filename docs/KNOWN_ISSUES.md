@@ -21,7 +21,7 @@ Track active technical blockers, host environment constraints, and deferred risk
 
 4. **FFmpeg & `ffprobe` Not Installed on Host / Deferred Phase 3 Live Smoke Checks**
    - **Observed:** `ffmpeg` and `ffprobe` not in host `PATH` (installed inside `infra/docker/worker.Dockerfile` for containerized runtime).
-   - **Deferred Live Verification:** Live `alembic upgrade head` / `downgrade -1` against PostgreSQL, full `pytest` suite inside Python 3.12 containers, live streaming upload → ARQ `probe_video_metadata` → `ffprobe` execution against real synthetic MP4/WebM files, live browser E2E flow across `Projects` → `Upload` → `ProjectDetails` polling, and `docker compose` integration remain `RUNTIME PENDING` until run in GitHub Codespaces or Docker.
+   - **Deferred Live Verification:** Live `alembic upgrade head` / `downgrade -1` against PostgreSQL, full `pytest` suite inside Python 3.12 containers, live streaming upload → ARQ `probe_video_metadata` → `ffprobe` & Phase 4 `ffmpeg` 16 kHz WAV audio extraction against real synthetic MP4/WebM files, live browser E2E flow across `Projects` → `Upload` → `ProjectDetails` polling, and `docker compose` integration remain `RUNTIME PENDING` until run in GitHub Codespaces or Docker.
 
 5. **Frontend `node_modules` Cleared on Host (`apps/web/node_modules/` Absent)**
    - **Observed:** `apps/web/node_modules/` and `apps/web/.next/` were intentionally reclaimed from `C:` after pushing Phase 2 so heavy JS dependencies live in GitHub Codespaces / Docker rather than consuming tight local disk space.
