@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import uuid
 
 from sqlalchemy import (
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -20,7 +22,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.domain.ingestion import PipelineJobStatus, TranscriptStatus, VideoAssetKind, VideoStatus
+from app.domain.ingestion import (
+    AnalysisStatus,
+    PipelineJobStatus,
+    TranscriptStatus,
+    VideoAssetKind,
+    VideoStatus,
+)
 from app.infrastructure.db.base import Base
 
 
@@ -366,3 +374,126 @@ class TranscriptSegment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     transcript: Mapped[Transcript] = relationship(back_populates="segments")
+
+
+class ContentAnalysis(Base):
+    """Structured Phase 6 content intelligence output linked to an immutable Transcript."""
+
+    __tablename__ = "content_analyses"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'processing', 'completed', 'failed', 'cancelled', 'retrying')",
+            name="content_analyses_status_valid",
+        ),
+        CheckConstraint(
+            "overall_confidence IS NULL OR (overall_confidence >= 0.0 AND overall_confidence <= 1.0)",
+            name="content_analyses_confidence_range",
+        ),
+        Index("ix_content_analyses_workspace_id", "workspace_id"),
+        Index("ix_content_analyses_project_id", "project_id"),
+        Index("ix_content_analyses_video_id", "video_id"),
+        Index("ix_content_analyses_transcript_id", "transcript_id"),
+        Index("ix_content_analyses_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    transcript_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default=AnalysisStatus.QUEUED.value, nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(64), default="fake", nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="fake-intelligence-v1", nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), default="p6-v1", nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    input_transcript_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    overall_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    topics: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    key_moments: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    repeated_sections: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    unnecessary_sections: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    important_timestamps: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    uncertainty_notes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    validation_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    human_review_state: Mapped[dict[str, dict[str, object]]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+
+    overall_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_complete: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    usage_records: Mapped[list[LLMUsageRecord]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan"
+    )
+
+
+class LLMUsageRecord(Base):
+    """Per-call LLM token, latency, and Decimal USD cost telemetry record."""
+
+    __tablename__ = "llm_usage_records"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('map', 'reduce', 'repair', 'single_pass')",
+            name="llm_usage_stage_valid",
+        ),
+        CheckConstraint("input_tokens >= 0", name="llm_usage_input_tokens_non_negative"),
+        CheckConstraint("output_tokens >= 0", name="llm_usage_output_tokens_non_negative"),
+        CheckConstraint("estimated_cost_usd >= 0", name="llm_usage_cost_non_negative"),
+        CheckConstraint("latency_ms >= 0", name="llm_usage_latency_non_negative"),
+        CheckConstraint("status IN ('succeeded', 'failed')", name="llm_usage_status_valid"),
+        Index("ix_llm_usage_records_workspace_id", "workspace_id"),
+        Index("ix_llm_usage_records_analysis_id", "analysis_id"),
+        Index("ix_llm_usage_records_job_id", "job_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("content_analyses.id", ondelete="CASCADE"), nullable=True
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 8), default=Decimal("0.00000000"), nullable=False
+    )
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="succeeded", nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    analysis: Mapped[ContentAnalysis | None] = relationship(back_populates="usage_records")
