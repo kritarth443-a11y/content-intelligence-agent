@@ -12,7 +12,13 @@ from arq.connections import ArqRedis, RedisSettings
 from app.core.config import Settings
 from app.core.exceptions import ServiceUnavailableError
 from app.domain.health import DependencyCheck, DependencyState
-from app.domain.jobs import DispatchedJob, JobDispatcher, JobState, PingJobPayload
+from app.domain.jobs import (
+    DispatchedJob,
+    JobDispatcher,
+    JobState,
+    PingJobPayload,
+    ProbeMetadataJobPayload,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +92,22 @@ class ArqJobDispatcher(JobDispatcher):
         return DispatchedJob(
             job_id=resolved_id,
             job_name="ping_job",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_probe_metadata(self, payload: ProbeMetadataJobPayload) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(payload.job_id)
+        job = await pool.enqueue_job(
+            "probe_video_metadata",
+            payload.model_dump(mode="json"),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="probe_video_metadata",
             state=JobState.PENDING,
             enqueued_at=datetime.now(timezone.utc),
         )

@@ -19,9 +19,9 @@ Track active technical blockers, host environment constraints, and deferred risk
    - **Observed:** Host only has Python `3.14.4` (`C:\Users\Dell 1\AppData\Local\Python\pythoncore-3.14-64`), and bare `python`/`py` resolve to `WindowsApps` aliases that fail outside an activated venv.
    - **Impact:** Blocks running `apps/api` and `apps/worker` `pytest` suites directly on host without modifying the preserved Lesson 01 `venv/`. Docker `python:3.12-slim` containers (`ADR-002`) remain the primary target.
 
-4. **FFmpeg & `ffprobe` Not Installed on Host**
-   - **Observed:** `ffmpeg` and `ffprobe` not in `PATH`.
-   - **Impact:** Not needed for Phase 1/2; required starting Phase 3/4.
+4. **FFmpeg & `ffprobe` Not Installed on Host / Deferred Phase 3 Live Smoke Checks**
+   - **Observed:** `ffmpeg` and `ffprobe` not in host `PATH` (installed inside `infra/docker/worker.Dockerfile` for containerized runtime).
+   - **Deferred Live Verification:** Live `alembic upgrade head` / `downgrade -1` against PostgreSQL, full `pytest` suite inside Python 3.12 containers, live streaming upload → ARQ `probe_video_metadata` → `ffprobe` execution against real synthetic MP4/WebM files, and `docker compose` integration remain `RUNTIME PENDING` until run in GitHub Codespaces or Docker.
 
 5. **No Active Antigravity Workspace Selected**
    - **Impact:** Workspace-level auto-discovery of `.agents/skills/` and `AGENTS.md` is most reliable when `content-intelligence-agent` is opened as the active workspace.

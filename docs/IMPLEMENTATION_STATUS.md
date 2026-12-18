@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-18  
 **Current Phase:** Phase 3 — Video Ingestion  
-**Current Verdict:** IN PROGRESS (PLAN READY) — `docs/PHASE_3_PLAN.md` authored; Phase 1/2 full-stack container verification remains pending live Docker runtime
+**Current Verdict:** Phase 3 Steps 3A & 3B IMPLEMENTED / LIVE RUNTIME PENDING (Docker/Postgres/Redis/FFprobe live integration deferred to cloud/Docker runtime; Step 3C frontend wiring not yet started)
 
 ---
 
@@ -12,7 +12,7 @@
 | **0** | Project Intelligence & Foundation | **PASS** | `AGENTS.md`, `.gitignore`, Git init, 12 skills, and 9 docs created & verified |
 | **1** | Engineering Foundation | **CODE COMPLETE / RUNTIME PENDING** | `apps/api`, `apps/worker`, `apps/web`, `infra/docker`, `docker-compose.yml`, `.env.example`, and `README.md` authored & statically verified; live Docker/Postgres/Redis checks pending Docker runtime |
 | **2** | Product UI | **CODE COMPLETE / FRONTEND VERIFIED LOCALLY (FULL-STACK RUNTIME PENDING)** | `apps/web/` Steps 1–2 and 3A–3D complete; TypeScript (`tsc --noEmit`), ESLint, 82 Vitest tests, Prettier, Next.js production build, and live `next start` HTTP/SSR checks across all 7 routes passed on Node.js `v26.15.0`. Full-stack container checks pending Docker runtime |
-| **3** | Video Ingestion | **IN PROGRESS (Step 3A: IMPLEMENTED / LIVE DB RUNTIME PENDING)** | `docs/PHASE_3_PLAN.md` approved; Step 3A SQLAlchemy 2.0 async models (7 tables), Alembic `0002_phase3_ingestion_tables`, `StorageBackend` (`LocalStorageBackend` + S3/R2 seam), and unit tests implemented & statically/locally verified (live Postgres `alembic upgrade/downgrade` pending Docker runtime) |
+| **3** | Video Ingestion | **Step 3A & 3B: IMPLEMENTED / LIVE RUNTIME PENDING** | Step 3A (async models, Alembic `0002`, `StorageBackend`) & Step 3B (Project CRUD, streaming/magic-byte/SHA256-dup upload API, `ffprobe` ARQ worker pipeline, lean `ffmpeg` in `worker.Dockerfile`, unit tests) implemented & pure-Python unit/AST checks passed; live Postgres/Redis/ARQ/FFprobe container smoke tests pending Docker/Codespaces runtime; Step 3C frontend wiring not started |
 | **4** | Media Processing | NOT STARTED | — |
 | **5** | Transcription | NOT STARTED | Milestone 1 base |
 | **6** | Content Intelligence | NOT STARTED | — |

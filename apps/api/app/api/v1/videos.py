@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, status
+
+from app.api.deps import get_video_service
+from app.api.v1.schemas import VideoListResponse, VideoResponse
+from app.services.video_service import VideoService
+
+router = APIRouter(tags=["videos"])
+
+
+@router.get(
+    "/projects/{project_id}/videos",
+    response_model=VideoListResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def list_project_videos(
+    project_id: uuid.UUID,
+    service: VideoService = Depends(get_video_service),
+) -> VideoListResponse:
+    return await service.list_project_videos(project_id)
+
+
+@router.get("/videos/{video_id}", response_model=VideoResponse, status_code=status.HTTP_200_OK)
+async def get_video(
+    video_id: uuid.UUID,
+    service: VideoService = Depends(get_video_service),
+) -> VideoResponse:
+    return await service.get_video(video_id)

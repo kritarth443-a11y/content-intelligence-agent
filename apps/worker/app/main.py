@@ -3,8 +3,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
 from app.config import get_worker_config
 from app.jobs.health_ping import ping_job
+from app.jobs.probe_metadata import probe_video_metadata
 from app.logging import configure_worker_logging
 
 logger = logging.getLogger(__name__)
@@ -13,18 +16,28 @@ _config = get_worker_config()
 
 async def on_startup(ctx: dict[str, Any]) -> None:
     configure_worker_logging(log_level=_config.log_level, env=_config.env)
+    engine = create_async_engine(_config.database_url, pool_pre_ping=True)
     ctx["env"] = _config.env
+    ctx["db_engine"] = engine
+    ctx["db_session_factory"] = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    ctx["storage_root"] = _config.storage_root
+    ctx["ffprobe_timeout_seconds"] = _config.ffprobe_timeout_seconds
+    ctx["max_video_duration_seconds"] = _config.max_video_duration_seconds
+    ctx["max_tries"] = _config.arq_max_tries
     logger.info("ARQ worker started", extra={"extra_fields": {"max_tries": _config.arq_max_tries}})
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    engine = ctx.get("db_engine")
+    if engine is not None:
+        await engine.dispose()
     logger.info("ARQ worker shutting down", extra={"extra_fields": {"env": ctx.get("env")}})
 
 
 class WorkerSettings:
     """ARQ WorkerSettings entrypoint (`arq app.main.WorkerSettings`)."""
 
-    functions = [ping_job]
+    functions = [ping_job, probe_video_metadata]
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries
     job_timeout = _config.arq_job_timeout_seconds

@@ -20,9 +20,22 @@ class WorkerConfig(BaseSettings):
 
     env: Literal["development", "test", "production"] = Field(default="development")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(default="INFO")
+    database_url: str = Field(
+        default="postgresql+asyncpg://cia_user:change_me_local_only@localhost:5432/content_intelligence"
+    )
     redis_url: str = Field(default="redis://localhost:6379/0")
+    storage_root: str = Field(default="./storage", min_length=1)
     arq_max_tries: int = Field(default=3, ge=1, le=10)
     arq_job_timeout_seconds: int = Field(default=60, ge=5, le=3600)
+    ffprobe_timeout_seconds: float = Field(default=30.0, gt=1.0, le=300.0)
+    max_video_duration_seconds: int = Field(default=7200, ge=1)
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        if not value.startswith(("postgresql+asyncpg://", "postgresql://")):
+            raise ValueError("DATABASE_URL must use postgresql+asyncpg:// or postgresql:// scheme.")
+        return value
 
     @field_validator("redis_url")
     @classmethod

@@ -10,7 +10,11 @@ from app.core.config import Settings, get_settings
 from app.domain.jobs import JobDispatcher
 from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.queue.arq_client import ArqJobDispatcher, RedisQueueManager
+from app.infrastructure.storage.base import StorageBackend
 from app.services.health_service import HealthService
+from app.services.project_service import ProjectService
+from app.services.upload_service import UploadService
+from app.services.video_service import VideoService
 
 
 def get_app_settings() -> Settings:
@@ -44,3 +48,35 @@ def get_job_dispatcher(
     redis_manager: RedisQueueManager = Depends(get_redis_manager),
 ) -> JobDispatcher:
     return ArqJobDispatcher(queue_manager=redis_manager)
+
+
+def get_storage_backend(request: Request) -> StorageBackend:
+    return cast(StorageBackend, request.app.state.storage_backend)
+
+
+def get_project_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+) -> ProjectService:
+    return ProjectService(session=session, storage=storage)
+
+
+def get_upload_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    settings: Settings = Depends(get_app_settings),
+) -> UploadService:
+    return UploadService(
+        session=session,
+        storage=storage,
+        dispatcher=dispatcher,
+        settings=settings,
+    )
+
+
+def get_video_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+) -> VideoService:
+    return VideoService(session=session, storage=storage)

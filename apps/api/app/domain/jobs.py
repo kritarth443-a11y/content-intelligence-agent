@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
+import uuid
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +24,15 @@ class PingJobPayload(BaseModel):
     message: str = Field(default="ping", min_length=1, max_length=256)
 
 
+class ProbeMetadataJobPayload(BaseModel):
+    """Phase 3 ARQ job payload for extracting FFprobe metadata."""
+
+    job_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    storage_key: str = Field(min_length=1, max_length=512)
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -37,4 +47,8 @@ class JobDispatcher(Protocol):
 
     async def enqueue_ping(self, payload: PingJobPayload) -> DispatchedJob:
         """Enqueue a minimal ping verification job."""
+        ...
+
+    async def enqueue_probe_metadata(self, payload: ProbeMetadataJobPayload) -> DispatchedJob:
+        """Enqueue a Phase 3 FFprobe metadata extraction job."""
         ...

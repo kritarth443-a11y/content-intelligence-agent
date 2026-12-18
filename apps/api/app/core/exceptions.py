@@ -40,6 +40,41 @@ class ServiceUnavailableError(AppError):
         )
 
 
+class NotFoundError(AppError):
+    """Raised when a requested resource does not exist."""
+
+    def __init__(self, code: str = "not_found", message: str = "Resource not found.") -> None:
+        super().__init__(code=code, message=message, status_code=status.HTTP_404_NOT_FOUND)
+
+
+class ConflictError(AppError):
+    """Raised when an operation conflicts with existing state (e.g., duplicate SHA256)."""
+
+    def __init__(
+        self,
+        code: str = "conflict",
+        message: str = "Resource conflict.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_409_CONFLICT,
+            details=details,
+        )
+
+
+class PayloadTooLargeError(AppError):
+    """Raised when an upload exceeds configured byte limits."""
+
+    def __init__(self, message: str = "Uploaded payload exceeds size limit.") -> None:
+        super().__init__(
+            code="payload_too_large",
+            message=message,
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+
+
 def _resolve_request_id(request: Request) -> str | None:
     return request_id_ctx.get() or getattr(request.state, "request_id", None)
 
