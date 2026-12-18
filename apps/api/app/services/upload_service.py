@@ -28,6 +28,7 @@ from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
 from app.domain.jobs import JobDispatcher, ProbeMetadataJobPayload
 from app.domain.validation import (
     UploadValidationError,
+    is_retryable_job_error,
     validate_declared_upload,
     validate_job_transition,
     validate_video_magic_bytes,
@@ -306,13 +307,22 @@ class UploadService:
             await self._storage.delete(storage_key)
         return VideoStatus.CANCELLED
 
-    async def retry_job(self, job_id: uuid.UUID) -> ProcessingJobResponse:
+    async def retry_job(self, job_id: uuid.UUID, *, force: bool = False) -> ProcessingJobResponse:
         job = await self._require_owned_job(job_id)
         current_status = PipelineJobStatus(job.status)
         try:
             validate_job_transition(current_status, PipelineJobStatus.QUEUED)
         except ValueError as exc:
             raise ConflictError(code="invalid_job_transition", message=str(exc)) from exc
+
+        if job.error_code and not is_retryable_job_error(job.error_code) and not force:
+            raise ConflictError(
+                code="non_retryable_job_error",
+                message=(
+                    f"Job failed with permanent media error ({job.error_code!r}) and cannot "
+                    "be retried unless force=true or a replacement video is uploaded."
+                ),
+            )
 
         video = await self._require_owned_video(job.video_id)
         if not video.storage_key:
@@ -326,8 +336,10 @@ class UploadService:
         job.stage = "queued"
         job.percent = 0
         job.attempt += 1
+        job.max_attempts = max(job.max_attempts, job.attempt)
         job.error_code = None
         job.error_detail = None
+        job.completed_at = None
         video.status = VideoStatus.QUEUED.value
         video.error_message = None
 
@@ -370,6 +382,7 @@ class UploadService:
             max_attempts=job.max_attempts,
             error_code=job.error_code,
             error_detail=job.error_detail,
+            retryable=True,
             started_at=job.started_at,
             completed_at=job.completed_at,
             created_at=job.created_at,

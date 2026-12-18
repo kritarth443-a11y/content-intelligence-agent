@@ -3,7 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from app.media.errors import MediaErrorCode, MediaProcessingError
+from app.media.errors import (
+    DurationLimitError,
+    MediaErrorCode,
+    MediaProcessingError,
+    MissingAudioStreamError,
+    UnsupportedCodecError,
+)
 from app.media.ffprobe import ExtractedVideoMetadata
 
 DEFAULT_MEDIA_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mov", ".mkv", ".webm"})
@@ -87,19 +93,17 @@ def validate_extracted_metadata(
     warnings: list[str] = []
 
     if metadata.duration_ms < rules.min_duration_ms:
-        raise MediaProcessingError(
-            MediaErrorCode.INVALID_DURATION,
+        raise DurationLimitError(
             f"Video duration {metadata.duration_ms}ms is below minimum {rules.min_duration_ms}ms.",
-            retryable=False,
+            code=MediaErrorCode.INVALID_DURATION,
             stage="probing_metadata",
         )
 
     max_duration_ms = rules.max_duration_seconds * 1000
     if metadata.duration_ms > max_duration_ms:
-        raise MediaProcessingError(
-            MediaErrorCode.DURATION_EXCEEDED,
+        raise DurationLimitError(
             f"Video duration {metadata.duration_ms / 1000:.1f}s exceeds limit of {rules.max_duration_seconds}s.",
-            retryable=False,
+            code=MediaErrorCode.DURATION_EXCEEDED,
             stage="probing_metadata",
         )
 
@@ -113,19 +117,15 @@ def validate_extracted_metadata(
 
     codec_normalized = metadata.video_codec.strip().lower()
     if rules.allowed_video_codecs is not None and codec_normalized not in rules.allowed_video_codecs:
-        raise MediaProcessingError(
-            MediaErrorCode.UNSUPPORTED_CODEC,
+        raise UnsupportedCodecError(
             f"Unsupported video codec {metadata.video_codec!r}.",
-            retryable=False,
             stage="probing_metadata",
         )
 
     if not metadata.has_audio:
         if rules.require_audio_stream:
-            raise MediaProcessingError(
-                MediaErrorCode.MISSING_AUDIO_STREAM,
+            raise MissingAudioStreamError(
                 "Media file contains no audio stream.",
-                retryable=False,
                 stage="probing_metadata",
             )
         warnings.append("no_audio_stream")

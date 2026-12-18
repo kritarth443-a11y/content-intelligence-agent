@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -9,6 +10,7 @@ from app.config import get_worker_config
 from app.jobs.health_ping import ping_job
 from app.jobs.probe_metadata import probe_video_metadata
 from app.logging import configure_worker_logging
+from app.media.workspace import sweep_stale_workspaces
 
 logger = logging.getLogger(__name__)
 _config = get_worker_config()
@@ -22,9 +24,20 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["db_session_factory"] = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     ctx["storage_root"] = _config.storage_root
     ctx["ffprobe_timeout_seconds"] = _config.ffprobe_timeout_seconds
+    ctx["ffmpeg_timeout_seconds"] = _config.ffmpeg_timeout_seconds
+    ctx["min_free_disk_bytes"] = _config.min_free_disk_mb * 1024 * 1024
+    ctx["media_temp_root"] = _config.media_temp_root
     ctx["max_video_duration_seconds"] = _config.max_video_duration_seconds
     ctx["max_tries"] = _config.arq_max_tries
-    logger.info("ARQ worker started", extra={"extra_fields": {"max_tries": _config.arq_max_tries}})
+    temp_root = Path(_config.media_temp_root) if _config.media_temp_root else None
+    swept = sweep_stale_workspaces(
+        temp_root,
+        max_age_seconds=_config.stale_workspace_max_age_seconds,
+    )
+    logger.info(
+        "ARQ worker started",
+        extra={"extra_fields": {"max_tries": _config.arq_max_tries, "swept_workspaces": swept}},
+    )
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:

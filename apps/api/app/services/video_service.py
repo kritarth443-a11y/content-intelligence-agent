@@ -9,12 +9,14 @@ from app.api.v1.schemas import (
     JobEventResponse,
     ProcessingJobResponse,
     VideoAssetResponse,
+    VideoAssetsSummaryResponse,
     VideoListResponse,
     VideoMetadataResponse,
     VideoResponse,
 )
 from app.core.exceptions import NotFoundError
 from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
+from app.domain.validation import is_retryable_job_error
 from app.infrastructure.db.models import JobEvent, ProcessingJob, Project, Video, VideoAsset
 from app.infrastructure.storage.base import StorageBackend
 from app.services.project_service import ProjectService
@@ -37,6 +39,22 @@ class VideoService:
         return VideoListResponse(items=items, total=len(items))
 
     async def get_video(self, video_id: uuid.UUID) -> VideoResponse:
+        video = await self._require_owned_video(video_id)
+        return await self._build_video_response(video)
+
+    async def get_video_assets(self, video_id: uuid.UUID) -> VideoAssetsSummaryResponse:
+        video_res = await self.get_video(video_id)
+        return VideoAssetsSummaryResponse(
+            video_id=video_res.id,
+            video_status=video_res.status,
+            has_audio=video_res.metadata.has_audio,
+            missing_audio=video_res.missing_audio,
+            audio_asset_ready=video_res.audio_asset_ready,
+            metadata=video_res.metadata,
+            assets=video_res.assets,
+        )
+
+    async def _require_owned_video(self, video_id: uuid.UUID) -> Video:
         project_service = ProjectService(self._session, self._storage)
         _, workspace = await project_service.get_or_create_dev_context()
         stmt = (
@@ -47,7 +65,7 @@ class VideoService:
         video = (await self._session.execute(stmt)).scalar_one_or_none()
         if video is None:
             raise NotFoundError(code="video_not_found", message="Video not found.")
-        return await self._build_video_response(video)
+        return video
 
     async def get_job(self, job_id: uuid.UUID) -> ProcessingJobResponse:
         project_service = ProjectService(self._session, self._storage)
@@ -75,6 +93,7 @@ class VideoService:
             max_attempts=job.max_attempts,
             error_code=job.error_code,
             error_detail=job.error_detail,
+            retryable=is_retryable_job_error(job.error_code),
             started_at=job.started_at,
             completed_at=job.completed_at,
             created_at=job.created_at,
@@ -113,6 +132,8 @@ class VideoService:
     async def _build_video_response(self, video: Video) -> VideoResponse:
         assets_stmt = select(VideoAsset).where(VideoAsset.video_id == video.id)
         assets = list((await self._session.execute(assets_stmt)).scalars().all())
+        audio_asset_ready = any(a.asset_kind == VideoAssetKind.AUDIO.value for a in assets)
+        missing_audio = video.has_audio is False
         return VideoResponse(
             id=video.id,
             project_id=video.project_id,
@@ -148,6 +169,9 @@ class VideoService:
                 )
                 for a in assets
             ],
+            has_audio_asset=audio_asset_ready,
+            audio_asset_ready=audio_asset_ready,
+            missing_audio=missing_audio,
             error_message=video.error_message,
             created_at=video.created_at,
             updated_at=video.updated_at,

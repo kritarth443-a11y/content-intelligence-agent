@@ -136,6 +136,35 @@ def validate_video_magic_bytes(header: bytes, extension: str) -> None:
     )
 
 
+PERMANENT_MEDIA_ERROR_CODES: frozenset[str] = frozenset(
+    {
+        "invalid_storage_key",
+        "missing_source_file",
+        "corrupt_media",
+        "missing_video_stream",
+        "missing_audio_stream",
+        "invalid_duration",
+        "invalid_dimensions",
+        "unsupported_codec",
+        "duration_exceeded",
+        "ffprobe_empty_output",
+        "ffprobe_invalid_json",
+        "ffprobe_missing_sections",
+        "ffprobe_nonzero_exit",
+        "ffmpeg_nonzero_exit",
+        "empty_output_artifact",
+        "duplicate_video",
+    }
+)
+
+
+def is_retryable_job_error(error_code: str | None) -> bool:
+    """Return False when a job failed due to a permanent validation/media defect."""
+    if not error_code:
+        return True
+    return error_code.strip().lower() not in PERMANENT_MEDIA_ERROR_CODES
+
+
 def validate_job_transition(current: PipelineJobStatus, target: PipelineJobStatus) -> None:
     allowed = _ALLOWED_JOB_TRANSITIONS.get(current, frozenset())
     if target not in allowed:

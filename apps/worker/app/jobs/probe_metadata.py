@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import logging
-from pathlib import Path, PurePosixPath
-import shutil
-import tempfile
+from pathlib import Path
 from typing import Any
 import uuid
 
@@ -13,37 +12,27 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.media.ffprobe import FFprobeError, run_ffprobe
+from app.media import (
+    AudioExtractionConfig,
+    MediaErrorCode,
+    MediaPipelineOrchestrator,
+    MediaPipelineRequest,
+    MediaPipelineStageEvent,
+    MediaProcessingError,
+    MediaValidationPolicy,
+    resolve_confined_storage_path,
+)
 
 logger = logging.getLogger(__name__)
 
-_ALLOWED_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".webm"})
-
 
 class ProbeMetadataPayload(BaseModel):
-    """Validated payload for the Phase 3 FFprobe metadata extraction job."""
+    """Validated payload for the Phase 3/4 FFprobe & media processing ARQ task."""
 
     job_id: uuid.UUID
     video_id: uuid.UUID
     project_id: uuid.UUID
     storage_key: str = Field(min_length=1, max_length=512)
-
-
-def resolve_confined_storage_path(storage_root: Path, storage_key: str) -> Path:
-    """Resolve storage_key strictly inside storage_root, blocking any traversal."""
-    if not storage_key or "\x00" in storage_key or "\\" in storage_key or storage_key.startswith("/"):
-        raise FFprobeError("invalid_storage_key", "Unsafe storage key rejected by worker.")
-    posix = PurePosixPath(storage_key)
-    if any(part in ("", ".", "..") for part in posix.parts):
-        raise FFprobeError("invalid_storage_key", "Traversal segment rejected in storage key.")
-    if posix.suffix.lower() not in _ALLOWED_EXTENSIONS:
-        raise FFprobeError("invalid_storage_key", f"Disallowed media extension: {posix.suffix!r}")
-
-    root = storage_root.resolve()
-    resolved = (root / posix.as_posix()).resolve()
-    if not resolved.is_relative_to(root):
-        raise FFprobeError("invalid_storage_key", "Resolved storage path escapes storage root.")
-    return resolved
 
 
 def should_skip_terminal_job(current_status: str | None) -> bool:
@@ -61,8 +50,6 @@ async def _append_job_event(
     message: str,
     detail: dict[str, Any] | None = None,
 ) -> None:
-    import json
-
     await session.execute(
         text(
             """
@@ -83,14 +70,91 @@ async def _append_job_event(
     )
 
 
+async def _upsert_audio_asset(
+    session: AsyncSession,
+    *,
+    video_id: uuid.UUID,
+    storage_key: str,
+    mime_type: str,
+    file_size_bytes: int,
+    sha256: str | None,
+    now: datetime,
+) -> uuid.UUID:
+    """Idempotently persist or update the derived 16 kHz WAV VideoAsset without duplicates."""
+    existing = (
+        await session.execute(
+            text(
+                "SELECT id FROM video_assets WHERE video_id = :video_id AND asset_kind = 'audio'"
+            ),
+            {"video_id": video_id},
+        )
+    ).first()
+
+    if existing is not None:
+        asset_id = existing[0]
+        await session.execute(
+            text(
+                """
+                UPDATE video_assets
+                SET storage_key = :storage_key,
+                    mime_type = :mime_type,
+                    file_size_bytes = :file_size_bytes,
+                    sha256 = :sha256
+                WHERE id = :id
+                """
+            ),
+            {
+                "id": asset_id,
+                "storage_key": storage_key,
+                "mime_type": mime_type,
+                "file_size_bytes": file_size_bytes,
+                "sha256": sha256,
+            },
+        )
+        return asset_id if isinstance(asset_id, uuid.UUID) else uuid.UUID(str(asset_id))
+
+    asset_id = uuid.uuid4()
+    await session.execute(
+        text(
+            """
+            INSERT INTO video_assets (id, video_id, asset_kind, storage_key, mime_type, file_size_bytes, sha256, created_at)
+            VALUES (:id, :video_id, 'audio', :storage_key, :mime_type, :file_size_bytes, :sha256, :created_at)
+            """
+        ),
+        {
+            "id": asset_id,
+            "video_id": video_id,
+            "storage_key": storage_key,
+            "mime_type": mime_type,
+            "file_size_bytes": file_size_bytes,
+            "sha256": sha256,
+            "created_at": now,
+        },
+    )
+    return asset_id
+
+
+def _sanitize_error_detail(message: str) -> str:
+    """Keep persisted job errors concise and single-line without multiline stack traces."""
+    collapsed = " ".join(message.split())
+    return collapsed[:500]
+
+
 async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any]) -> dict[str, Any]:
-    """Extract technical video metadata via FFprobe and persist results idempotently."""
+    """Execute the 7-stage media pipeline and persist metadata, audio assets, and JobEvents."""
     job_try = int(ctx.get("job_try", 1))
     session_factory: async_sessionmaker[AsyncSession] = ctx["db_session_factory"]
     storage_root = Path(str(ctx["storage_root"]))
+    temp_root_raw = ctx.get("media_temp_root")
+    temp_root = Path(str(temp_root_raw)) if temp_root_raw else None
     ffprobe_timeout = float(ctx.get("ffprobe_timeout_seconds", 30.0))
+    ffmpeg_timeout = float(ctx.get("ffmpeg_timeout_seconds", 120.0))
+    min_free_disk_bytes = int(ctx.get("min_free_disk_bytes", 256 * 1024 * 1024))
     max_duration_sec = int(ctx.get("max_video_duration_seconds", 7200))
     max_tries = int(ctx.get("max_tries", 3))
+    orchestrator: MediaPipelineOrchestrator = (
+        ctx.get("media_pipeline") or MediaPipelineOrchestrator()
+    )
 
     payload = ProbeMetadataPayload.model_validate(raw_payload)
     now = datetime.now(timezone.utc)
@@ -117,8 +181,8 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                 text(
                     """
                     UPDATE processing_jobs
-                    SET status = 'processing', stage = 'probing', percent = 20, attempt = :attempt,
-                        started_at = COALESCE(started_at, :now), updated_at = :now
+                    SET status = 'processing', stage = 'validating_source', percent = 5,
+                        attempt = :attempt, started_at = COALESCE(started_at, :now), updated_at = :now
                     WHERE id = :job_id
                     """
                 ),
@@ -133,30 +197,84 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                 job_id=payload.job_id,
                 video_id=payload.video_id,
                 status="processing",
-                stage="probing",
-                message=f"Starting FFprobe metadata inspection (attempt {job_try}).",
+                stage="started",
+                message=f"Starting Phase 4 media processing pipeline (attempt {job_try}).",
             )
 
-    work_dir = Path(tempfile.mkdtemp(prefix=f"cia_probe_{payload.video_id}_"))
-    try:
-        src_path = resolve_confined_storage_path(storage_root, payload.storage_key)
-        if not src_path.is_file():
-            raise FFprobeError("missing_source_file", "Source video file missing from storage.")
-
-        staged_copy = work_dir / f"source{src_path.suffix.lower()}"
-        shutil.copy2(src_path, staged_copy)
-
-        meta = await run_ffprobe(staged_copy, timeout_seconds=ffprobe_timeout)
-        if meta.duration_ms > max_duration_sec * 1000:
-            raise FFprobeError(
-                "duration_exceeded",
-                f"Video duration {meta.duration_ms / 1000:.1f}s exceeds limit of {max_duration_sec}s.",
-                retryable=False,
-            )
-
-        completed_at = datetime.now(timezone.utc)
+    async def _on_stage_event(event: MediaPipelineStageEvent) -> None:
+        if event.stage == "completed":
+            return
+        stage_now = datetime.now(timezone.utc)
         async with session_factory() as session:
             async with session.begin():
+                status_row = (
+                    await session.execute(
+                        text("SELECT status FROM processing_jobs WHERE id = :job_id"),
+                        {"job_id": payload.job_id},
+                    )
+                ).first()
+                if status_row is not None and str(status_row[0]) == "cancelled":
+                    raise MediaProcessingError(
+                        MediaErrorCode.CANCELLED,
+                        "Processing job cancelled while running.",
+                        retryable=False,
+                        stage=event.stage,
+                    )
+
+                await session.execute(
+                    text(
+                        """
+                        UPDATE processing_jobs
+                        SET stage = :stage, percent = :percent, updated_at = :now
+                        WHERE id = :job_id
+                        """
+                    ),
+                    {
+                        "stage": event.stage,
+                        "percent": event.percent,
+                        "now": stage_now,
+                        "job_id": payload.job_id,
+                    },
+                )
+                await _append_job_event(
+                    session,
+                    job_id=payload.job_id,
+                    video_id=payload.video_id,
+                    status="processing",
+                    stage=event.stage,
+                    message=event.message,
+                    detail=event.detail,
+                )
+
+    pipeline_request = MediaPipelineRequest(
+        project_id=payload.project_id,
+        video_id=payload.video_id,
+        storage_key=payload.storage_key,
+        storage_root=storage_root,
+        temp_root=temp_root,
+        ffprobe_timeout_seconds=ffprobe_timeout,
+        ffmpeg_timeout_seconds=ffmpeg_timeout,
+        min_free_disk_bytes=min_free_disk_bytes,
+        validation_policy=MediaValidationPolicy(max_duration_seconds=max_duration_sec),
+        audio_config=AudioExtractionConfig(timeout_seconds=ffmpeg_timeout),
+    )
+
+    try:
+        result = await orchestrator.run(pipeline_request, observer=_on_stage_event)
+        meta = result.metadata
+        completed_at = datetime.now(timezone.utc)
+
+        async with session_factory() as session:
+            async with session.begin():
+                status_row = (
+                    await session.execute(
+                        text("SELECT status FROM processing_jobs WHERE id = :job_id"),
+                        {"job_id": payload.job_id},
+                    )
+                ).first()
+                if status_row is not None and str(status_row[0]) == "cancelled":
+                    return {"status": "cancelled", "job_id": str(payload.job_id)}
+
                 await session.execute(
                     text(
                         """
@@ -196,6 +314,19 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                         "video_id": payload.video_id,
                     },
                 )
+
+                audio_asset_id: uuid.UUID | None = None
+                if result.audio.produced and result.audio.storage_key:
+                    audio_asset_id = await _upsert_audio_asset(
+                        session,
+                        video_id=payload.video_id,
+                        storage_key=result.audio.storage_key,
+                        mime_type=result.audio.mime_type,
+                        file_size_bytes=result.audio.file_size_bytes,
+                        sha256=result.audio.sha256,
+                        now=completed_at,
+                    )
+
                 await session.execute(
                     text(
                         """
@@ -214,41 +345,68 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                     video_id=payload.video_id,
                     status="completed",
                     stage="completed",
-                    message="FFprobe metadata extraction completed.",
+                    message=(
+                        "Media processing completed (metadata + 16 kHz mono WAV audio extracted)."
+                        if result.audio.produced
+                        else "Media processing completed (metadata extracted; source has no audio track)."
+                    ),
                     detail={
                         "duration_ms": meta.duration_ms,
                         "resolution": f"{meta.width}x{meta.height}",
                         "has_audio": meta.has_audio,
+                        "audio_asset_id": str(audio_asset_id) if audio_asset_id else None,
+                        "audio_storage_key": result.audio.storage_key,
+                        "warnings": list(result.validation.warnings),
                     },
                 )
 
-        return {"status": "completed", "job_id": str(payload.job_id), "duration_ms": meta.duration_ms}
+        return {
+            "status": "completed",
+            "job_id": str(payload.job_id),
+            "duration_ms": meta.duration_ms,
+            "audio_asset_id": str(audio_asset_id) if audio_asset_id else None,
+            "has_audio": meta.has_audio,
+        }
 
-    except FFprobeError as exc:
+    except MediaProcessingError as exc:
         err_now = datetime.now(timezone.utc)
+        sanitized_detail = _sanitize_error_detail(exc.message)
+
+        if exc.code == MediaErrorCode.CANCELLED:
+            return {"status": "cancelled", "job_id": str(payload.job_id)}
+
         if exc.retryable and job_try < max_tries:
+            backoff_seconds = min(30, (2 ** max(0, job_try - 1)) * 2)
+            failed_stage = exc.stage or "retrying"
             async with session_factory() as session:
                 async with session.begin():
                     await session.execute(
                         text(
                             """
                             UPDATE processing_jobs
-                            SET status = 'retrying', stage = 'probing', error_code = :code,
+                            SET status = 'retrying', stage = :stage, error_code = :code,
                                 error_detail = :detail, updated_at = :now
                             WHERE id = :job_id
                             """
                         ),
-                        {"code": exc.code, "detail": exc.message, "now": err_now, "job_id": payload.job_id},
+                        {
+                            "stage": failed_stage,
+                            "code": exc.code,
+                            "detail": sanitized_detail,
+                            "now": err_now,
+                            "job_id": payload.job_id,
+                        },
                     )
                     await _append_job_event(
                         session,
                         job_id=payload.job_id,
                         video_id=payload.video_id,
                         status="retrying",
-                        stage="probing",
-                        message=f"Retryable error ({exc.code}); scheduling retry.",
+                        stage=failed_stage,
+                        message=f"Retryable error ({exc.code}); scheduling retry in {backoff_seconds}s.",
+                        detail={"error_code": exc.code, "backoff_seconds": backoff_seconds},
                     )
-            raise Retry(defer=min(10, job_try * 2)) from exc
+            raise Retry(defer=backoff_seconds) from exc
 
         async with session_factory() as session:
             async with session.begin():
@@ -260,7 +418,7 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                         WHERE id = :video_id
                         """
                     ),
-                    {"detail": exc.message, "now": err_now, "video_id": payload.video_id},
+                    {"detail": sanitized_detail, "now": err_now, "video_id": payload.video_id},
                 )
                 await session.execute(
                     text(
@@ -271,7 +429,12 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                         WHERE id = :job_id
                         """
                     ),
-                    {"code": exc.code, "detail": exc.message, "now": err_now, "job_id": payload.job_id},
+                    {
+                        "code": exc.code,
+                        "detail": sanitized_detail,
+                        "now": err_now,
+                        "job_id": payload.job_id,
+                    },
                 )
                 await _append_job_event(
                     session,
@@ -279,14 +442,21 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                     video_id=payload.video_id,
                     status="failed",
                     stage="failed",
-                    message=exc.message,
-                    detail={"error_code": exc.code},
+                    message=sanitized_detail,
+                    detail={
+                        "error_code": exc.code,
+                        "failed_stage": exc.stage,
+                        "retryable": exc.retryable,
+                    },
                 )
         logger.warning(
-            "Video metadata probe failed",
-            extra={"extra_fields": {"job_id": str(payload.job_id), "error_code": exc.code}},
+            "Video media processing failed",
+            extra={
+                "extra_fields": {
+                    "job_id": str(payload.job_id),
+                    "error_code": exc.code,
+                    "failed_stage": exc.stage,
+                }
+            },
         )
         return {"status": "failed", "job_id": str(payload.job_id), "error_code": exc.code}
-
-    finally:
-        shutil.rmtree(work_dir, ignore_errors=True)

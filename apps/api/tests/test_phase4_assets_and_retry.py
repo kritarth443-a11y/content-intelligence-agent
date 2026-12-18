@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import importlib.util
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, patch
+import uuid
+
+from app.api.v1.schemas import (
+    JobRetryRequest,
+    ProcessingJobResponse,
+    VideoAssetResponse,
+    VideoAssetsSummaryResponse,
+    VideoMetadataResponse,
+    VideoResponse,
+)
+from app.core.exceptions import ConflictError
+from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
+from app.domain.validation import is_retryable_job_error
+from app.infrastructure.storage.base import StorageBackend
+from app.services.video_service import VideoService
+
+_HAS_PYDANTIC_SETTINGS = importlib.util.find_spec("pydantic_settings") is not None
+
+
+class _FakeScalarResult:
+    def __init__(self, items: list[object], single: object = None) -> None:
+        self._items = items
+        self._single = single
+
+    def scalar_one_or_none(self) -> object:
+        return self._single
+
+    def scalars(self) -> _FakeScalarResult:
+        return self
+
+    def all(self) -> list[object]:
+        return self._items
+
+
+class Phase4ApiSchemaAndAssetTests(unittest.IsolatedAsyncioTestCase):
+    def test_is_retryable_job_error_classifies_permanent_vs_transient_codes(self) -> None:
+        self.assertTrue(is_retryable_job_error(None))
+        self.assertTrue(is_retryable_job_error("ffmpeg_timeout"))
+        self.assertTrue(is_retryable_job_error("insufficient_disk_space"))
+        self.assertFalse(is_retryable_job_error("corrupt_media"))
+        self.assertFalse(is_retryable_job_error("unsupported_codec"))
+        self.assertFalse(is_retryable_job_error("duration_exceeded"))
+        self.assertFalse(is_retryable_job_error("missing_audio_stream"))
+
+    def test_pydantic_v2_asset_and_retry_schemas(self) -> None:
+        now = datetime.now(timezone.utc)
+        vid_id = uuid.uuid4()
+        meta = VideoMetadataResponse(
+            duration_ms=15000,
+            width=1920,
+            height=1080,
+            fps=30.0,
+            aspect_ratio="16:9",
+            video_codec="h264",
+            audio_codec="aac",
+            bitrate_kbps=1800,
+            has_audio=True,
+            audio_channels=2,
+            audio_sample_rate=48000,
+        )
+        asset = VideoAssetResponse(
+            id=uuid.uuid4(),
+            asset_kind=VideoAssetKind.AUDIO,
+            storage_key=f"videos/{uuid.uuid4()}/{vid_id}/audio.wav",
+            mime_type="audio/wav",
+            file_size_bytes=480000,
+            sha256="a" * 64,
+            created_at=now,
+        )
+        summary = VideoAssetsSummaryResponse(
+            video_id=vid_id,
+            video_status=VideoStatus.COMPLETED,
+            has_audio=True,
+            missing_audio=False,
+            audio_asset_ready=True,
+            metadata=meta,
+            assets=[asset],
+        )
+        self.assertTrue(summary.audio_asset_ready)
+        self.assertFalse(summary.missing_audio)
+
+        video_res = VideoResponse(
+            id=vid_id,
+            project_id=uuid.uuid4(),
+            original_filename="demo.mp4",
+            content_type="video/mp4",
+            extension=".mp4",
+            file_size_bytes=1024,
+            sha256="b" * 64,
+            status=VideoStatus.COMPLETED,
+            storage_key="videos/p/v/source.mp4",
+            metadata=meta,
+            assets=[asset],
+            has_audio_asset=True,
+            audio_asset_ready=True,
+            missing_audio=False,
+            created_at=now,
+            updated_at=now,
+        )
+        self.assertTrue(video_res.has_audio_asset)
+
+        req_default = JobRetryRequest()
+        self.assertFalse(req_default.force)
+        req_forced = JobRetryRequest(force=True)
+        self.assertTrue(req_forced.force)
+
+        job_res = ProcessingJobResponse(
+            id=uuid.uuid4(),
+            project_id=uuid.uuid4(),
+            video_id=vid_id,
+            job_type="probe_metadata",
+            arq_job_id=None,
+            status=PipelineJobStatus.FAILED,
+            stage="failed",
+            percent=35,
+            attempt=1,
+            max_attempts=3,
+            error_code="corrupt_media",
+            error_detail="moov atom missing",
+            retryable=False,
+            started_at=now,
+            completed_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+        self.assertFalse(job_res.retryable)
+
+    async def test_video_service_get_video_assets_handles_ready_and_missing_audio(self) -> None:
+        now = datetime.now(timezone.utc)
+        proj_id = uuid.uuid4()
+        vid_id = uuid.uuid4()
+        ws = SimpleNamespace(id=uuid.uuid4())
+        silent_video = SimpleNamespace(
+            id=vid_id,
+            project_id=proj_id,
+            original_filename="silent.mp4",
+            content_type="video/mp4",
+            extension=".mp4",
+            file_size_bytes=2048,
+            sha256="c" * 64,
+            status="completed",
+            storage_key=f"videos/{proj_id}/{vid_id}/source.mp4",
+            duration_ms=8000,
+            width=1280,
+            height=720,
+            fps=30.0,
+            aspect_ratio="16:9",
+            video_codec="h264",
+            audio_codec=None,
+            bitrate_kbps=900,
+            has_audio=False,
+            audio_channels=0,
+            audio_sample_rate=None,
+            error_message=None,
+            created_at=now,
+            updated_at=now,
+        )
+
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(
+            side_effect=[
+                _FakeScalarResult([], single=silent_video),
+                _FakeScalarResult([], single=None),
+            ]
+        )
+        mock_storage = AsyncMock(spec=StorageBackend)
+
+        service = VideoService(mock_session, mock_storage)
+        with patch(
+            "app.services.video_service.ProjectService.get_or_create_dev_context",
+            new=AsyncMock(return_value=(SimpleNamespace(id=uuid.uuid4()), ws)),
+        ):
+            summary = await service.get_video_assets(vid_id)
+
+        self.assertEqual(summary.video_id, vid_id)
+        self.assertFalse(summary.has_audio)
+        self.assertTrue(summary.missing_audio)
+        self.assertFalse(summary.audio_asset_ready)
+        self.assertEqual(summary.assets, [])
+
+
+@unittest.skipUnless(_HAS_PYDANTIC_SETTINGS, "pydantic_settings not installed on host")
+class UploadRetrySafeguardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_job_blocks_permanent_error_without_force(self) -> None:
+        from app.core.config import Settings
+        from app.services.upload_service import UploadService
+
+        job = SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=uuid.uuid4(),
+            video_id=uuid.uuid4(),
+            job_type="probe_metadata",
+            arq_job_id=None,
+            status="failed",
+            stage="failed",
+            percent=35,
+            attempt=1,
+            max_attempts=3,
+            error_code="corrupt_media",
+            error_detail="moov atom missing",
+        )
+        mock_session = AsyncMock()
+        mock_storage = AsyncMock(spec=StorageBackend)
+        mock_dispatcher = AsyncMock()
+        settings = Settings(env="test")
+        service = UploadService(mock_session, mock_storage, mock_dispatcher, settings)
+
+        with patch.object(service, "_require_owned_job", new=AsyncMock(return_value=job)):
+            with self.assertRaises(ConflictError) as ctx:
+                await service.retry_job(job.id, force=False)
+        self.assertEqual(ctx.exception.code, "non_retryable_job_error")
+
+
+if __name__ == "__main__":
+    unittest.main()

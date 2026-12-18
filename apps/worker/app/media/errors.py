@@ -42,3 +42,84 @@ class MediaProcessingError(Exception):
         self.message = message
         self.retryable = retryable
         self.stage = stage
+
+
+class CorruptMediaError(MediaProcessingError):
+    """Permanent failure indicating corrupt headers, malformed JSON, or unreadable streams."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = MediaErrorCode.CORRUPT_MEDIA,
+        stage: str | None = "probing_metadata",
+    ) -> None:
+        super().__init__(code, message, retryable=False, stage=stage)
+
+
+class UnsupportedCodecError(MediaProcessingError):
+    """Permanent failure raised when container video/audio codec is disallowed."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = MediaErrorCode.UNSUPPORTED_CODEC,
+        stage: str | None = "probing_metadata",
+    ) -> None:
+        super().__init__(code, message, retryable=False, stage=stage)
+
+
+class DurationLimitError(MediaProcessingError):
+    """Permanent failure raised when media duration violates configured min/max bounds."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = MediaErrorCode.DURATION_EXCEEDED,
+        stage: str | None = "probing_metadata",
+    ) -> None:
+        super().__init__(code, message, retryable=False, stage=stage)
+
+
+class MissingAudioStreamError(MediaProcessingError):
+    """Permanent failure raised when required audio track is absent."""
+
+    def __init__(
+        self,
+        message: str = "Media file contains no audio stream.",
+        *,
+        code: str = MediaErrorCode.MISSING_AUDIO_STREAM,
+        stage: str | None = "probing_metadata",
+    ) -> None:
+        super().__init__(code, message, retryable=False, stage=stage)
+
+
+class TransientMediaError(MediaProcessingError):
+    """Retryable failure caused by temporary infrastructure, IO, or resource pressure."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        stage: str | None = None,
+    ) -> None:
+        super().__init__(code, message, retryable=True, stage=stage)
+
+
+class MediaTimeoutError(TransientMediaError):
+    """Retryable timeout raised when FFmpeg or FFprobe exceeds execution budget."""
+
+
+class DiskSpaceError(TransientMediaError):
+    """Retryable failure raised when free scratch disk falls below safety threshold."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        stage: str | None = "validating_source",
+    ) -> None:
+        super().__init__(MediaErrorCode.INSUFFICIENT_DISK_SPACE, message, stage=stage)

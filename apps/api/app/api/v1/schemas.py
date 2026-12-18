@@ -97,9 +97,22 @@ class VideoResponse(BaseModel):
     storage_key: str | None
     metadata: VideoMetadataResponse
     assets: list[VideoAssetResponse] = Field(default_factory=list)
+    has_audio_asset: bool = False
+    audio_asset_ready: bool = False
+    missing_audio: bool = False
     error_message: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class VideoAssetsSummaryResponse(BaseModel):
+    video_id: uuid.UUID
+    video_status: VideoStatus
+    has_audio: bool | None
+    missing_audio: bool
+    audio_asset_ready: bool
+    metadata: VideoMetadataResponse
+    assets: list[VideoAssetResponse] = Field(default_factory=list)
 
 
 class VideoListResponse(BaseModel):
@@ -131,8 +144,13 @@ class ProcessingJobResponse(BaseModel):
     max_attempts: int
     error_code: str | None
     error_detail: str | None
+    retryable: bool = True
     started_at: datetime | None
     completed_at: datetime | None
     created_at: datetime
     updated_at: datetime
     events: list[JobEventResponse] = Field(default_factory=list)
+
+
+class JobRetryRequest(BaseModel):
+    force: bool = False

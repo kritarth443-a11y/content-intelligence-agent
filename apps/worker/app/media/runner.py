@@ -7,7 +7,12 @@ from pathlib import Path
 import shutil
 import time
 
-from app.media.errors import MediaErrorCode, MediaProcessingError
+from app.media.errors import (
+    DiskSpaceError,
+    MediaProcessingError,
+    MediaTimeoutError,
+    TransientMediaError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +48,8 @@ def ensure_sufficient_disk_space(
     probe = _resolve_existing_ancestor(target_path)
     usage = shutil.disk_usage(probe)
     if min_free_bytes > 0 and usage.free < min_free_bytes:
-        raise MediaProcessingError(
-            MediaErrorCode.INSUFFICIENT_DISK_SPACE,
+        raise DiskSpaceError(
             f"Insufficient free disk space ({usage.free} bytes available < {min_free_bytes} bytes required).",
-            retryable=True,
             stage=stage,
         )
     return usage.free
@@ -86,10 +89,9 @@ async def run_media_command(
             stderr=asyncio.subprocess.PIPE,
         )
     except OSError as exc:
-        raise MediaProcessingError(
+        raise TransientMediaError(
             exec_error_code,
             f"Failed to start {binary}: {type(exc).__name__}",
-            retryable=True,
             stage=stage,
         ) from exc
 
@@ -104,10 +106,9 @@ async def run_media_command(
         except ProcessLookupError:
             pass
         await proc.wait()
-        raise MediaProcessingError(
+        raise MediaTimeoutError(
             timeout_error_code,
             f"{binary} exceeded timeout of {timeout_seconds}s.",
-            retryable=True,
             stage=stage,
         ) from exc
 
