@@ -25,10 +25,10 @@ coverage/
 !.env.example
 
 # Local media, temp & runtime storage
-storage/
-tmp/
-uploads/
-exports/
+/storage/
+/tmp/
+/uploads/
+/exports/
 *.log
 
 # OS, Editors & Agent State
