@@ -20,44 +20,66 @@ import {
 import {
   ApiClientError,
   downloadTranscriptExport,
+  getAnalysisUsage,
+  getContentAnalysis,
   getVideoTranscript,
   listProjectVideos,
   listProjects,
+  reviewAnalysisFinding,
+  triggerContentAnalysis,
   triggerTranscription,
+  type ApiContentAnalysisDetail,
+  type ApiLLMUsageSummary,
   type ApiProject,
   type ApiTranscriptDetailResponse,
   type ApiVideo,
+  type ReviewDecisionStatus,
   type TranscriptExportFormat,
 } from "@/lib/api-client";
-import { formatDurationMs } from "@/lib/format";
-import {
-  DEV_FIXTURE_PROJECTS,
-  formatTimestampMs,
-  getProjectFixturesBundle,
-} from "@/lib/dev-fixtures";
-import type { KeyMomentCategory } from "@/lib/types/domain";
+import { formatDurationMs, formatTimestampMs } from "@/lib/format";
 
-const DEFAULT_FIXTURE_PROJECT_ID = "proj-1";
 const TRANSCRIPT_PAGE_LIMIT = 20;
-const TRANSCRIPT_POLL_INTERVAL_MS = 2500;
+const POLL_INTERVAL_MS = 2500;
 
-const CATEGORY_LABELS: Record<KeyMomentCategory, string> = {
-  insight: "Insight",
-  turning_point: "Turning Point",
-  demonstration: "Demonstration",
-  takeaway: "Takeaway",
-};
+function formatMomentCategoryLabel(raw: string): string {
+  return raw
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
 
-const CATEGORY_BADGE_CLASSES: Record<KeyMomentCategory, string> = {
-  insight: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  turning_point: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-  demonstration: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-  takeaway: "border-violet-500/40 bg-violet-500/15 text-violet-300",
-};
+function getMomentBadgeClasses(category: string): string {
+  switch (category) {
+    case "key_insight":
+    case "insight":
+      return "border-sky-500/40 bg-sky-500/15 text-sky-300";
+    case "strong_argument":
+    case "turning_point":
+      return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+    case "example":
+    case "explanation":
+    case "demonstration":
+      return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+    default:
+      return "border-violet-500/40 bg-violet-500/15 text-violet-300";
+  }
+}
+
+function getReviewBadgeClasses(decision: ReviewDecisionStatus): string {
+  switch (decision) {
+    case "approved":
+      return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+    case "dismissed":
+      return "border-zinc-700 bg-zinc-800/80 text-zinc-300";
+    default:
+      return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+  }
+}
 
 /**
- * Safely renders matched substrings using React nodes (never dangerouslySetInnerHTML)
- * so spoken transcript text can never introduce HTML/XSS injection.
+ * Safely highlights matched substrings using pure React JSX spans (never dangerouslySetInnerHTML)
+ * so untrusted spoken words or LLM excerpts can never execute injected HTML/script tags.
  */
 function renderHighlightedText(
   text: string,
@@ -107,7 +129,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // Fallback below for restricted browser contexts
+      // Fallback below
     }
   }
 
@@ -146,12 +168,20 @@ function triggerBrowserFileDownload(content: string, filename: string, contentTy
   URL.revokeObjectURL(objectUrl);
 }
 
+function formatUsdCost(raw: string | number): string {
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num)) {
+    return "$0.0000";
+  }
+  return `$${num.toFixed(6)}`;
+}
+
 export function AnalysisView() {
   const { previewState, resetPreviewState } = useDevPreview();
   const projectSelectId = useId();
   const videoSelectId = useId();
 
-  // Live API project/video selection for the Phase 5 Transcript Viewer
+  // Live project/video selectors
   const [apiProjects, setApiProjects] = useState<ReadonlyArray<ApiProject>>([]);
   const [projectsStatus, setProjectsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [projectsError, setProjectsError] = useState<string | null>(null);
@@ -167,18 +197,27 @@ export function AnalysisView() {
     "idle" | "loading" | "ready" | "not_found" | "error"
   >("idle");
   const [transcriptError, setTranscriptError] = useState<string | null>(null);
-
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [offset, setOffset] = useState<number>(0);
-  const [isTriggering, setIsTriggering] = useState(false);
+  const [isTriggeringTranscript, setIsTriggeringTranscript] = useState(false);
   const [isExporting, setIsExporting] = useState<TranscriptExportFormat | null>(null);
+
+  // Live Phase 6 Content Intelligence state
+  const [analysis, setAnalysis] = useState<ApiContentAnalysisDetail | null>(null);
+  const [analysisState, setAnalysisState] = useState<
+    "idle" | "loading" | "ready" | "not_found" | "error"
+  >("idle");
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [usageSummary, setUsageSummary] = useState<ApiLLMUsageSummary | null>(null);
+  const [isTriggeringAnalysis, setIsTriggeringAnalysis] = useState(false);
+  const [reviewingFindingId, setReviewingFindingId] = useState<string | null>(null);
+
+  // Interactive citation focus bridging Phase 6 findings <-> Phase 5 transcript viewer
   const [activeTimestampMs, setActiveTimestampMs] = useState<number | null>(null);
+  const [highlightedSegmentIds, setHighlightedSegmentIds] = useState<ReadonlyArray<string>>([]);
 
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-
-  // Controlled Dev Fixture preview selector for unbuilt Phase 6 AI Insights panels
-  const [fixtureProjectId, setFixtureProjectId] = useState<string>(DEFAULT_FIXTURE_PROJECT_ID);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -187,9 +226,6 @@ export function AnalysisView() {
     const paramProject = new URLSearchParams(window.location.search).get("project");
     if (paramProject) {
       setSelectedProjectId(paramProject);
-      if (DEV_FIXTURE_PROJECTS.some((item) => item.id === paramProject)) {
-        setFixtureProjectId(paramProject);
-      }
     }
   }, []);
 
@@ -213,7 +249,7 @@ export function AnalysisView() {
       setProjectsError(
         err instanceof Error
           ? err.message
-          : "Unable to connect to the backend projects API for live transcripts.",
+          : "Unable to connect to the backend projects API for analysis.",
       );
       setProjectsStatus("error");
     }
@@ -239,6 +275,9 @@ export function AnalysisView() {
     setVideosLoading(true);
     setTranscript(null);
     setTranscriptState("idle");
+    setAnalysis(null);
+    setAnalysisState("idle");
+    setUsageSummary(null);
 
     void listProjectVideos(selectedProjectId, controller.signal)
       .then((res) => {
@@ -307,6 +346,51 @@ export function AnalysisView() {
     [offset, searchQuery, selectedVideoId],
   );
 
+  const fetchIntelligence = useCallback(
+    async (options?: { readonly silent?: boolean; readonly signal?: AbortSignal }) => {
+      if (!selectedVideoId) {
+        return;
+      }
+      if (!options?.silent) {
+        setAnalysisState("loading");
+        setAnalysisError(null);
+      }
+
+      try {
+        const detail = await getContentAnalysis(selectedVideoId, options?.signal);
+        setAnalysis(detail);
+        setAnalysisError(null);
+        setAnalysisState("ready");
+
+        if (detail.status === "completed" || detail.status === "failed") {
+          try {
+            const usage = await getAnalysisUsage(selectedVideoId, options?.signal);
+            setUsageSummary(usage);
+          } catch {
+            // Usage summary is optional telemetry; do not break primary insights view
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        if (err instanceof ApiClientError && err.statusCode === 404) {
+          setAnalysis(null);
+          setUsageSummary(null);
+          setAnalysisState("not_found");
+          return;
+        }
+        if (!options?.silent) {
+          setAnalysisError(
+            err instanceof Error ? err.message : "Failed to fetch content intelligence analysis.",
+          );
+          setAnalysisState("error");
+        }
+      }
+    },
+    [selectedVideoId],
+  );
+
   useEffect(() => {
     if (previewState !== "populated" || !selectedVideoId) {
       return;
@@ -315,6 +399,15 @@ export function AnalysisView() {
     void fetchTranscript({ signal: controller.signal });
     return () => controller.abort();
   }, [fetchTranscript, previewState, selectedVideoId]);
+
+  useEffect(() => {
+    if (previewState !== "populated" || !selectedVideoId) {
+      return;
+    }
+    const controller = new AbortController();
+    void fetchIntelligence({ signal: controller.signal });
+    return () => controller.abort();
+  }, [fetchIntelligence, previewState, selectedVideoId]);
 
   const isTranscriptPolling =
     previewState === "populated" &&
@@ -332,7 +425,7 @@ export function AnalysisView() {
       if (!cancelled) {
         void fetchTranscript({ silent: true, signal: pollController.signal });
       }
-    }, TRANSCRIPT_POLL_INTERVAL_MS);
+    }, POLL_INTERVAL_MS);
 
     return () => {
       cancelled = true;
@@ -340,6 +433,33 @@ export function AnalysisView() {
       pollController.abort();
     };
   }, [fetchTranscript, isTranscriptPolling]);
+
+  const isAnalysisPolling =
+    previewState === "populated" &&
+    analysisState === "ready" &&
+    analysis !== null &&
+    (analysis.status === "queued" ||
+      analysis.status === "processing" ||
+      analysis.status === "retrying");
+
+  useEffect(() => {
+    if (!isAnalysisPolling) {
+      return;
+    }
+    let cancelled = false;
+    const pollController = new AbortController();
+    const timer = window.setInterval(() => {
+      if (!cancelled) {
+        void fetchIntelligence({ silent: true, signal: pollController.signal });
+      }
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      pollController.abort();
+    };
+  }, [fetchIntelligence, isAnalysisPolling]);
 
   const selectedApiProject = useMemo(
     () => apiProjects.find((p) => p.id === selectedProjectId) ?? null,
@@ -353,6 +473,9 @@ export function AnalysisView() {
   const selectedHasMissingAudio =
     selectedVideo !== null &&
     (selectedVideo.missing_audio === true || selectedVideo.metadata.has_audio === false);
+
+  const transcriptReadyForAnalysis =
+    transcript !== null && transcript.status === "completed" && transcript.segment_count > 0;
 
   const trimmedQuery = searchQuery.trim();
   const renderedSegments = useMemo(() => {
@@ -380,10 +503,10 @@ export function AnalysisView() {
   );
 
   async function handleStartTranscription() {
-    if (!selectedVideoId || isTriggering) {
+    if (!selectedVideoId || isTriggeringTranscript) {
       return;
     }
-    setIsTriggering(true);
+    setIsTriggeringTranscript(true);
     setActionNotice(null);
     setActionSuccess(null);
     try {
@@ -400,7 +523,64 @@ export function AnalysisView() {
         err instanceof Error ? err.message : "Failed to trigger transcription job.",
       );
     } finally {
-      setIsTriggering(false);
+      setIsTriggeringTranscript(false);
+    }
+  }
+
+  async function handleStartAnalysis(forceRerun = false) {
+    if (!selectedVideoId || isTriggeringAnalysis) {
+      return;
+    }
+    setIsTriggeringAnalysis(true);
+    setActionNotice(null);
+    setActionSuccess(null);
+    try {
+      const res = await triggerContentAnalysis(selectedVideoId, { force_rerun: forceRerun });
+      setActionSuccess(
+        res.already_active
+          ? `Content intelligence already running (job ${res.job_id}).`
+          : `Content intelligence job ${res.job_id} queued.`,
+      );
+      await fetchIntelligence();
+    } catch (err) {
+      setActionNotice(
+        err instanceof Error ? err.message : "Failed to trigger content intelligence analysis.",
+      );
+    } finally {
+      setIsTriggeringAnalysis(false);
+    }
+  }
+
+  async function handleReviewFinding(findingId: string, decision: ReviewDecisionStatus) {
+    if (!selectedVideoId || reviewingFindingId !== null) {
+      return;
+    }
+    setReviewingFindingId(findingId);
+    setActionNotice(null);
+    try {
+      const updated = await reviewAnalysisFinding(selectedVideoId, findingId, { decision });
+      setAnalysis((prev) =>
+        prev
+          ? {
+              ...prev,
+              human_review_state: {
+                ...prev.human_review_state,
+                [findingId]: {
+                  decision: updated.decision,
+                  note: updated.note,
+                  updated_at: updated.updated_at,
+                },
+              },
+            }
+          : prev,
+      );
+      setActionSuccess(`Saved review decision "${updated.decision}" for finding ${findingId}.`);
+    } catch (err) {
+      setActionNotice(
+        err instanceof Error ? err.message : `Unable to save review decision for ${findingId}.`,
+      );
+    } finally {
+      setReviewingFindingId(null);
     }
   }
 
@@ -441,15 +621,21 @@ export function AnalysisView() {
       setActionSuccess(`Exported transcript as ${exported.filename}.`);
     } catch (err) {
       setActionNotice(
-        err instanceof Error ? err.message : `Failed to export transcript as ${format.toUpperCase()}.`,
+        err instanceof Error
+          ? err.message
+          : `Failed to export transcript as ${format.toUpperCase()}.`,
       );
     } finally {
       setIsExporting(null);
     }
   }
 
-  async function handleJumpTimestamp(startMs: number) {
+  async function handleJumpTimestamp(
+    startMs: number,
+    citedSegmentIds: ReadonlyArray<string> = [],
+  ) {
     setActiveTimestampMs(startMs);
+    setHighlightedSegmentIds(citedSegmentIds);
     const label = formatTimestampMs(startMs);
     const copied = await copyTextToClipboard(label);
     if (copied) {
@@ -459,27 +645,23 @@ export function AnalysisView() {
     }
   }
 
-  // Controlled Dev Fixture preview bundle for unbuilt Phase 6 AI Insights panels
-  const fixtureBundle = getProjectFixturesBundle(fixtureProjectId);
-  const insight = fixtureBundle.contentInsight;
-
   const headerBlock = (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
-            Transcript &amp; Analysis Workspace
+            Transcript &amp; Content Intelligence
           </p>
           <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-            Phase 5 Live Transcript API
+            Phase 5 &amp; 6 Live API
           </span>
         </div>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-50">
           Content Analysis
         </h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Searchable speech transcripts wired to Phase 5 endpoints alongside Phase 6 AI insight
-          previews.
+          Timestamped speech transcripts, grounded topic analysis, context-preserving candidate
+          review, and LLM usage transparency.
         </p>
       </div>
 
@@ -493,15 +675,13 @@ export function AnalysisView() {
             value={selectedProjectId}
             disabled={projectsStatus !== "ready" || apiProjects.length === 0}
             onChange={(event) => {
-              const nextId = event.target.value;
-              setSelectedProjectId(nextId);
+              setSelectedProjectId(event.target.value);
               setOffset(0);
               setSearchQuery("");
+              setActiveTimestampMs(null);
+              setHighlightedSegmentIds([]);
               setActionSuccess(null);
               setActionNotice(null);
-              if (DEV_FIXTURE_PROJECTS.some((p) => p.id === nextId)) {
-                setFixtureProjectId(nextId);
-              }
             }}
             className="h-10 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100 transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:opacity-60"
           >
@@ -534,6 +714,8 @@ export function AnalysisView() {
                 setSelectedVideoId(event.target.value);
                 setOffset(0);
                 setSearchQuery("");
+                setActiveTimestampMs(null);
+                setHighlightedSegmentIds([]);
                 setActionSuccess(null);
                 setActionNotice(null);
               }}
@@ -558,7 +740,7 @@ export function AnalysisView() {
         <LoadingState
           variant="skeleton"
           rows={6}
-          label="Loading transcript segments and analysis workspace..."
+          label="Loading transcript segments and content intelligence workspace..."
         />
       </div>
     );
@@ -584,7 +766,7 @@ export function AnalysisView() {
         {headerBlock}
         <EmptyState
           title="No analysis data in empty preview mode"
-          description="Switch preview mode back to Populated to review live transcripts and Phase 6 AI previews."
+          description="Switch preview mode back to Populated to review live transcripts and content intelligence."
           action={
             <Button type="button" variant="secondary" onClick={resetPreviewState}>
               Restore Analysis View
@@ -610,6 +792,499 @@ export function AnalysisView() {
       {actionNotice ? (
         <Notification variant="info" message={actionNotice} onDismiss={() => setActionNotice(null)} />
       ) : null}
+
+      {/* Phase 6 Live Content Intelligence Section */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle as="h2">Content Intelligence</CardTitle>
+                {analysis ? (
+                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-sky-300">
+                    {analysis.status}
+                  </span>
+                ) : null}
+                {isAnalysisPolling ? (
+                  <span className="text-xs font-medium text-sky-300">Live Polling…</span>
+                ) : null}
+              </div>
+              <CardDescription>
+                Topics, key moments, repeated themes, and context-preserving candidate review backed
+                by Phase 6 APIs.
+              </CardDescription>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {transcriptReadyForAnalysis ? (
+                <Button
+                  type="button"
+                  variant={analysisState === "not_found" ? "primary" : "secondary"}
+                  size="sm"
+                  disabled={isTriggeringAnalysis || isAnalysisPolling}
+                  onClick={() => void handleStartAnalysis(analysis !== null)}
+                >
+                  {isTriggeringAnalysis
+                    ? "Queueing Analysis..."
+                    : analysis
+                      ? "Re-run Analysis"
+                      : "Generate Content Intelligence"}
+                </Button>
+              ) : null}
+              <ButtonLink
+                href={`/clips?project=${encodeURIComponent(selectedProjectId || "proj-1")}`}
+                variant="secondary"
+                size="sm"
+              >
+                Review Clip Candidates (Phase 7 Preview)
+              </ButtonLink>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-6">
+          {projectsStatus === "loading" || videosLoading ? (
+            <LoadingState
+              variant="skeleton"
+              rows={3}
+              label="Loading workspace projects for intelligence analysis..."
+            />
+          ) : projectsStatus === "error" ? (
+            <ErrorState
+              title="Backend projects API unreachable"
+              message={projectsError ?? "Could not reach FastAPI projects endpoint."}
+              onRetry={() => void loadProjects()}
+              retryLabel="Retry API Connection"
+            />
+          ) : !selectedVideo ? (
+            <EmptyState
+              title="Select or upload a video"
+              description="Upload a video and generate a completed speech transcript before running Content Intelligence."
+              action={
+                <ButtonLink href="/upload" variant="primary" size="sm">
+                  Upload Video
+                </ButtonLink>
+              }
+            />
+          ) : analysisState === "loading" ? (
+            <LoadingState
+              variant="skeleton"
+              rows={4}
+              label="Loading content intelligence insights..."
+            />
+          ) : analysisState === "error" ? (
+            <ErrorState
+              title="Unable to load content intelligence"
+              message={analysisError ?? "Failed loading analysis from backend API."}
+              onRetry={() => void fetchIntelligence()}
+              retryLabel="Retry"
+            />
+          ) : analysisState === "not_found" ? (
+            <EmptyState
+              title="No content intelligence analysis generated yet"
+              description={
+                transcriptReadyForAnalysis
+                  ? "Generate structured topics, key moments, repetition checks, and context-preserving trim candidates."
+                  : "Complete speech transcription below before generating Phase 6 content intelligence."
+              }
+              action={
+                transcriptReadyForAnalysis ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={isTriggeringAnalysis}
+                    onClick={() => void handleStartAnalysis(false)}
+                  >
+                    {isTriggeringAnalysis ? "Queueing Analysis..." : "Generate Content Intelligence"}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : analysis &&
+            (analysis.status === "queued" ||
+              analysis.status === "processing" ||
+              analysis.status === "retrying") ? (
+            <div className="space-y-4">
+              <Notification
+                variant="info"
+                title={`Content intelligence ${analysis.status}`}
+                message="Chunking transcript, extracting grounded insights, and validating citations. This view refreshes automatically."
+              />
+              <LoadingState variant="spinner" label="Analyzing transcript content..." />
+            </div>
+          ) : analysis && (analysis.status === "failed" || analysis.status === "cancelled") ? (
+            <ErrorState
+              title="Content intelligence job failed"
+              message={
+                analysis.error_message ??
+                `Analysis ended with status "${analysis.status}" (${analysis.error_code ?? "unknown"}).`
+              }
+              onRetry={() => void handleStartAnalysis(true)}
+              retryLabel={isTriggeringAnalysis ? "Retrying..." : "Retry Analysis"}
+            />
+          ) : analysis ? (
+            <div className="space-y-6">
+              {/* Model, Prompt Version, Grounding Warnings & Usage Cost Transparency Header */}
+              <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-xs text-zinc-300">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>
+                    Provider:{" "}
+                    <strong className="font-mono text-zinc-100">
+                      {analysis.provider}/{analysis.model}
+                    </strong>
+                  </span>
+                  <span>
+                    Prompt / Schema:{" "}
+                    <strong className="font-mono text-zinc-100">
+                      {analysis.prompt_version} / {analysis.schema_version}
+                    </strong>
+                  </span>
+                  {analysis.overall_confidence !== null ? (
+                    <span>
+                      Confidence:{" "}
+                      <strong className="font-mono text-zinc-100">
+                        {Math.round(analysis.overall_confidence * 100)}%
+                      </strong>
+                    </span>
+                  ) : null}
+                  {usageSummary ? (
+                    <span>
+                      Usage:{" "}
+                      <strong className="font-mono text-zinc-100">
+                        {usageSummary.total_input_tokens} in / {usageSummary.total_output_tokens}{" "}
+                        out · {formatUsdCost(usageSummary.total_estimated_cost_usd)} (
+                        {usageSummary.call_count} calls)
+                      </strong>
+                    </span>
+                  ) : null}
+                </div>
+
+                {analysis.uncertainty_notes.length > 0 ? (
+                  <p className="text-zinc-400">
+                    Uncertainty notes: {analysis.uncertainty_notes.join(" | ")}
+                  </p>
+                ) : null}
+
+                {analysis.validation_warnings.length > 0 ? (
+                  <p className="text-amber-300">
+                    Validation warnings: {analysis.validation_warnings.join(", ")}
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Overall Summary */}
+              <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-4">
+                <h3 className="text-sm font-semibold text-zinc-100">Overall Summary</h3>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-200">
+                  {analysis.overall_summary || "No summary generated."}
+                </p>
+              </div>
+
+              {/* Main Topics & Key Moments */}
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-zinc-100">Main Topics &amp; Subtopics</h3>
+                  {analysis.topics.length > 0 ? (
+                    <ul className="space-y-3">
+                      {analysis.topics.map((topic) => (
+                        <li
+                          key={topic.id}
+                          className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-sm font-semibold text-zinc-100">{topic.title}</h4>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleJumpTimestamp(
+                                  topic.evidence.start_ms,
+                                  topic.evidence.segment_ids,
+                                )
+                              }
+                              aria-label={`Jump to topic ${topic.title} at ${formatTimestampMs(topic.evidence.start_ms)}`}
+                              className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                            >
+                              {formatTimestampMs(topic.evidence.start_ms)} –{" "}
+                              {formatTimestampMs(topic.evidence.end_ms)}
+                            </button>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {topic.is_topic_shift ? (
+                              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                                Topic Shift
+                              </span>
+                            ) : null}
+                            {topic.is_repeated_theme ? (
+                              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                                Repeated Theme
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-2 text-xs text-zinc-300">{topic.discussion_summary}</p>
+                          <p className="mt-1.5 font-mono text-[11px] text-zinc-400">
+                            Evidence: &ldquo;{topic.evidence.verbatim_excerpt}&rdquo;
+                          </p>
+                          {topic.subtopics.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {topic.subtopics.map((subtopic) => (
+                                <span
+                                  key={subtopic}
+                                  className="rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 text-[11px] text-zinc-300"
+                                >
+                                  {subtopic}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-zinc-400">No topic segments extracted.</p>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-zinc-100">Key Moments</h3>
+                  {analysis.key_moments.length > 0 ? (
+                    <ul className="space-y-3">
+                      {analysis.key_moments.map((moment) => (
+                        <li
+                          key={moment.id}
+                          className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleJumpTimestamp(
+                                    moment.evidence.start_ms,
+                                    moment.evidence.segment_ids,
+                                  )
+                                }
+                                aria-label={`Jump to moment ${moment.title} at ${formatTimestampMs(moment.evidence.start_ms)}`}
+                                className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                              >
+                                {formatTimestampMs(moment.evidence.start_ms)}
+                              </button>
+                              <span
+                                className={[
+                                  "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                                  getMomentBadgeClasses(moment.category),
+                                ].join(" ")}
+                              >
+                                {formatMomentCategoryLabel(moment.category)}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[11px] text-zinc-400">
+                              {Math.round(moment.confidence * 100)}% conf
+                            </span>
+                          </div>
+                          <h4 className="mt-2 text-sm font-semibold text-zinc-100">{moment.title}</h4>
+                          <p className="mt-1 text-xs text-zinc-300">{moment.why_it_matters}</p>
+                          <p className="mt-1.5 font-mono text-[11px] text-zinc-400">
+                            Evidence: &ldquo;{moment.evidence.verbatim_excerpt}&rdquo;
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-zinc-400">No key moments identified.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Repeated Sections & Potentially Unnecessary Candidates (Mandatory Human Review) */}
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  Repeated &amp; Potentially Unnecessary Sections (Human Review Required)
+                </h3>
+
+                {analysis.repeated_sections.length === 0 &&
+                analysis.unnecessary_sections.length === 0 ? (
+                  <p className="text-xs text-zinc-400">
+                    No repetitive or unnecessary candidate sections flagged in this recording.
+                  </p>
+                ) : (
+                  <ul className="space-y-3">
+                    {analysis.repeated_sections.map((rep) => {
+                      const decision =
+                        analysis.human_review_state[rep.id]?.decision ?? "pending";
+                      return (
+                        <li
+                          key={rep.id}
+                          className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-zinc-100">
+                                {formatMomentCategoryLabel(rep.repetition_type)}
+                              </span>
+                              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                                {rep.human_review_required
+                                  ? "Human Review Required"
+                                  : "Review Candidate"}
+                              </span>
+                              <span
+                                className={[
+                                  "rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase",
+                                  getReviewBadgeClasses(decision),
+                                ].join(" ")}
+                              >
+                                {decision}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleJumpTimestamp(
+                                  rep.evidence.start_ms,
+                                  rep.evidence.segment_ids,
+                                )
+                              }
+                              className="font-mono text-xs text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                            >
+                              {formatTimestampMs(rep.evidence.start_ms)} –{" "}
+                              {formatTimestampMs(rep.evidence.end_ms)}
+                            </button>
+                          </div>
+                          <p className="text-xs text-zinc-200">{rep.what_section_contains}</p>
+                          <p className="text-xs text-zinc-400">{rep.rationale}</p>
+                          <div className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-xs text-amber-100">
+                            <span className="font-semibold">
+                              Context that may be lost if removed:{" "}
+                            </span>
+                            <span>{rep.potential_context_loss}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={decision === "approved" ? "primary" : "secondary"}
+                              aria-pressed={decision === "approved"}
+                              disabled={reviewingFindingId === rep.id}
+                              onClick={() => void handleReviewFinding(rep.id, "approved")}
+                            >
+                              Approve Candidate
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={decision === "dismissed" ? "danger" : "secondary"}
+                              aria-pressed={decision === "dismissed"}
+                              disabled={reviewingFindingId === rep.id}
+                              onClick={() => void handleReviewFinding(rep.id, "dismissed")}
+                            >
+                              Dismiss
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={reviewingFindingId === rep.id || decision === "pending"}
+                              onClick={() => void handleReviewFinding(rep.id, "pending")}
+                            >
+                              Reset
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+
+                    {analysis.unnecessary_sections.map((item) => {
+                      const decision =
+                        analysis.human_review_state[item.id]?.decision ?? "pending";
+                      return (
+                        <li
+                          key={item.id}
+                          className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-zinc-100">
+                                {formatMomentCategoryLabel(item.issue_type)}
+                              </span>
+                              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                                {item.human_review_required
+                                  ? "Human Review Required"
+                                  : "Review Candidate"}
+                              </span>
+                              <span
+                                className={[
+                                  "rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase",
+                                  getReviewBadgeClasses(decision),
+                                ].join(" ")}
+                              >
+                                {decision}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleJumpTimestamp(
+                                  item.evidence.start_ms,
+                                  item.evidence.segment_ids,
+                                )
+                              }
+                              className="font-mono text-xs text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                            >
+                              {formatTimestampMs(item.evidence.start_ms)} –{" "}
+                              {formatTimestampMs(item.evidence.end_ms)}
+                            </button>
+                          </div>
+                          <p className="text-xs text-zinc-200">{item.what_section_contains}</p>
+                          <p className="text-xs text-zinc-400">{item.rationale}</p>
+                          <div className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-xs text-amber-100">
+                            <span className="font-semibold">
+                              Context that may be lost if removed:{" "}
+                            </span>
+                            <span>{item.potential_context_loss}</span>
+                          </div>
+                          <p className="text-xs text-zinc-400">
+                            Uncertainty note: {item.uncertainty_note}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={decision === "approved" ? "primary" : "secondary"}
+                              aria-pressed={decision === "approved"}
+                              disabled={reviewingFindingId === item.id}
+                              onClick={() => void handleReviewFinding(item.id, "approved")}
+                            >
+                              Approve Candidate
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={decision === "dismissed" ? "danger" : "secondary"}
+                              aria-pressed={decision === "dismissed"}
+                              disabled={reviewingFindingId === item.id}
+                              onClick={() => void handleReviewFinding(item.id, "dismissed")}
+                            >
+                              Dismiss
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={reviewingFindingId === item.id || decision === "pending"}
+                              onClick={() => void handleReviewFinding(item.id, "pending")}
+                            >
+                              Reset
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       {/* Phase 5 Real Speech Transcript Viewer */}
       <Card>
@@ -652,7 +1327,9 @@ export function AnalysisView() {
                     disabled={isExporting !== null}
                     onClick={() => void handleExport(fmt)}
                   >
-                    {isExporting === fmt ? `Exporting ${fmt.toUpperCase()}...` : `Export ${fmt.toUpperCase()}`}
+                    {isExporting === fmt
+                      ? `Exporting ${fmt.toUpperCase()}...`
+                      : `Export ${fmt.toUpperCase()}`}
                   </Button>
                 ))}
               </div>
@@ -670,10 +1347,7 @@ export function AnalysisView() {
           ) : projectsStatus === "error" ? (
             <ErrorState
               title="Live transcript backend unreachable"
-              message={
-                projectsError ??
-                "Could not load projects from FastAPI. Phase 6 insight previews below use Controlled Dev Fixtures."
-              }
+              message={projectsError ?? "Could not load projects from FastAPI."}
               onRetry={() => void loadProjects()}
               retryLabel="Retry API Connection"
             />
@@ -724,10 +1398,10 @@ export function AnalysisView() {
                 <Button
                   type="button"
                   variant="primary"
-                  disabled={isTriggering}
+                  disabled={isTriggeringTranscript}
                   onClick={() => void handleStartTranscription()}
                 >
-                  {isTriggering ? "Queueing Transcription..." : "Start Transcription"}
+                  {isTriggeringTranscript ? "Queueing Transcription..." : "Start Transcription"}
                 </Button>
               }
             />
@@ -750,11 +1424,10 @@ export function AnalysisView() {
                 `Transcript ended with status "${transcript.status}" (${transcript.error_code ?? "unknown"}).`
               }
               onRetry={() => void handleStartTranscription()}
-              retryLabel={isTriggering ? "Retrying..." : "Retry Transcription"}
+              retryLabel={isTriggeringTranscript ? "Retrying..." : "Retry Transcription"}
             />
           ) : transcript ? (
             <div className="space-y-4">
-              {/* Transparent metadata & limitation banner */}
               <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-xs text-zinc-300">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-3">
@@ -794,7 +1467,7 @@ export function AnalysisView() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={isTriggering}
+                    disabled={isTriggeringTranscript}
                     onClick={() => void handleStartTranscription()}
                   >
                     Re-run Transcription
@@ -807,9 +1480,7 @@ export function AnalysisView() {
                   </p>
                 ) : null}
                 {transcript.limitation_note ? (
-                  <p className="mt-1.5 text-zinc-400">
-                    Note: {transcript.limitation_note}
-                  </p>
+                  <p className="mt-1.5 text-zinc-400">Note: {transcript.limitation_note}</p>
                 ) : null}
               </div>
 
@@ -856,37 +1527,47 @@ export function AnalysisView() {
 
               {renderedSegments.length > 0 ? (
                 <ol className="space-y-2.5">
-                  {renderedSegments.map(({ segment, highlighted }) => (
-                    <li
-                      key={segment.id}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleJumpTimestamp(segment.start_ms)}
-                            aria-label={`Jump to ${formatTimestampMs(segment.start_ms)}`}
-                            className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-sky-300 transition-colors hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-                          >
-                            {formatTimestampMs(segment.start_ms)} –{" "}
-                            {formatTimestampMs(segment.end_ms)}
-                          </button>
-                          {segment.speaker_label ? (
-                            <span className="font-medium text-zinc-300">
-                              {segment.speaker_label}
+                  {renderedSegments.map(({ segment, highlighted }) => {
+                    const isCited = highlightedSegmentIds.includes(segment.id);
+                    return (
+                      <li
+                        key={segment.id}
+                        className={[
+                          "rounded-lg border p-3.5",
+                          isCited
+                            ? "border-sky-500/60 bg-sky-950/20"
+                            : "border-zinc-800 bg-zinc-950/60",
+                        ].join(" ")}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleJumpTimestamp(segment.start_ms, [segment.id])
+                              }
+                              aria-label={`Jump to ${formatTimestampMs(segment.start_ms)}`}
+                              className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-sky-300 transition-colors hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                            >
+                              {formatTimestampMs(segment.start_ms)} –{" "}
+                              {formatTimestampMs(segment.end_ms)}
+                            </button>
+                            {segment.speaker_label ? (
+                              <span className="font-medium text-zinc-300">
+                                {segment.speaker_label}
+                              </span>
+                            ) : null}
+                          </div>
+                          {segment.confidence !== null ? (
+                            <span className="font-mono text-[11px] text-zinc-500">
+                              {Math.round(segment.confidence * 100)}% conf
                             </span>
                           ) : null}
                         </div>
-                        {segment.confidence !== null ? (
-                          <span className="font-mono text-[11px] text-zinc-500">
-                            {Math.round(segment.confidence * 100)}% conf
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="mt-2 text-sm leading-relaxed text-zinc-100">{highlighted}</p>
-                    </li>
-                  ))}
+                        <p className="mt-2 text-sm leading-relaxed text-zinc-100">{highlighted}</p>
+                      </li>
+                    );
+                  })}
                 </ol>
               ) : (
                 <EmptyState
@@ -949,174 +1630,6 @@ export function AnalysisView() {
           ) : null}
         </CardContent>
       </Card>
-
-      {/* Explicitly isolated Phase 6 Controlled Dev Fixture AI Insight Previews */}
-      {insight ? (
-        <div className="space-y-6">
-          <Notification
-            variant="info"
-            title="Phase 6 AI Insights Preview — Controlled Dev Fixture"
-            message="Video summary, topic detection, key moments, and repetition detection connect in Phase 6. Clip candidates connect in Phase 7."
-          />
-
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle as="h2">Video Summary</CardTitle>
-                    <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-                      Controlled Dev Fixture
-                    </span>
-                  </div>
-                  <CardDescription>
-                    High-level overview preview from controlled Phase 6 fixtures.
-                  </CardDescription>
-                </div>
-                <ButtonLink
-                  href={`/clips?project=${encodeURIComponent(fixtureProjectId)}`}
-                  variant="secondary"
-                  size="sm"
-                >
-                  Review Clip Candidates
-                </ButtonLink>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm leading-relaxed text-zinc-200">{insight.summary}</p>
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle as="h2">Main Topics &amp; Subtopics</CardTitle>
-                <CardDescription>
-                  Structured topic segments preview (Phase 6 Controlled Dev Fixture).
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-3">
-                  {insight.topics.map((topic) => (
-                    <li
-                      key={topic.id}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-zinc-100">{topic.title}</h3>
-                        <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-sky-300">
-                          {formatTimestampMs(topic.startMs)} – {formatTimestampMs(topic.endMs)}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs text-zinc-400">{topic.summary}</p>
-                      <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {topic.subtopics.map((subtopic) => (
-                          <span
-                            key={subtopic}
-                            className="rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300"
-                          >
-                            {subtopic}
-                          </span>
-                        ))}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle as="h2">Key Moments</CardTitle>
-                <CardDescription>
-                  High-signal insights &amp; takeaways preview (Phase 6 Controlled Dev Fixture).
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-3">
-                  {insight.keyMoments.map((moment) => (
-                    <li
-                      key={moment.id}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-200">
-                            {formatTimestampMs(moment.timestampMs)}
-                          </span>
-                          <span
-                            className={[
-                              "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-                              CATEGORY_BADGE_CLASSES[moment.category],
-                            ].join(" ")}
-                          >
-                            {CATEGORY_LABELS[moment.category]}
-                          </span>
-                        </div>
-                      </div>
-                      <h3 className="mt-2 text-sm font-semibold text-zinc-100">{moment.title}</h3>
-                      <p className="mt-1 text-xs text-zinc-400">{moment.description}</p>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2">Potentially Unnecessary or Repetitive Sections</CardTitle>
-              <CardDescription>
-                Editorial candidates flagged strictly for semantic repetition or off-topic
-                tangents—never for pauses, filler words, or phrasing quirks—with explicit
-                context-preservation notes (Phase 6 Controlled Dev Fixture).
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {insight.unnecessarySections.length > 0 ? (
-                <ul className="space-y-3">
-                  {insight.unnecessarySections.map((section) => (
-                    <li
-                      key={section.id}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-semibold text-zinc-100">{section.label}</h3>
-                          <span
-                            className={[
-                              "rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase",
-                              section.severity === "medium"
-                                ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                                : "border-zinc-700 bg-zinc-800 text-zinc-300",
-                            ].join(" ")}
-                          >
-                            {section.severity} impact
-                          </span>
-                        </div>
-                        <span className="font-mono text-xs text-zinc-300">
-                          {formatTimestampMs(section.startMs)} – {formatTimestampMs(section.endMs)}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs text-zinc-400">{section.reason}</p>
-                      <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-xs text-amber-100">
-                        <span className="font-semibold">
-                          Context-preservation note (what might be lost if removed):{" "}
-                        </span>
-                        <span>{section.contextPreservationNote}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-zinc-400">
-                  No repetitive or unnecessary sections flagged in this recording.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
     </div>
   );
 }

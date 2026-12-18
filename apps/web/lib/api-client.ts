@@ -634,3 +634,229 @@ export async function downloadTranscriptExport(
   const content = await response.text();
   return { content, filename, contentType };
 }
+
+export type BackendAnalysisStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "retrying";
+
+export type ReviewDecisionStatus = "pending" | "approved" | "dismissed";
+
+export interface ApiAnalysisTriggerResponse {
+  analysis_id: string;
+  transcript_id: string;
+  video_id: string;
+  project_id: string;
+  job_id: string;
+  arq_job_id: string | null;
+  status: BackendAnalysisStatus;
+  job_status: BackendPipelineJobStatus;
+  already_active: boolean;
+}
+
+export interface ApiAnalysisTimestampEvidence {
+  start_ms: number;
+  end_ms: number;
+  segment_ids: string[];
+  verbatim_excerpt: string;
+}
+
+export interface ApiAnalysisTopic {
+  id: string;
+  title: string;
+  is_main_topic: boolean;
+  subtopics: string[];
+  is_topic_shift: boolean;
+  is_repeated_theme: boolean;
+  discussion_summary: string;
+  evidence: ApiAnalysisTimestampEvidence;
+}
+
+export interface ApiAnalysisKeyMoment {
+  id: string;
+  category: string;
+  title: string;
+  why_it_matters: string;
+  evidence: ApiAnalysisTimestampEvidence;
+  confidence: number;
+}
+
+export interface ApiAnalysisRepeatedSection {
+  id: string;
+  repetition_type: string;
+  what_section_contains: string;
+  rationale: string;
+  related_segment_ids: string[];
+  potential_context_loss: string;
+  confidence: number;
+  evidence: ApiAnalysisTimestampEvidence;
+  human_review_required: boolean;
+}
+
+export interface ApiAnalysisUnnecessarySection {
+  id: string;
+  issue_type: string;
+  what_section_contains: string;
+  rationale: string;
+  potential_context_loss: string;
+  uncertainty_note: string;
+  confidence: number;
+  evidence: ApiAnalysisTimestampEvidence;
+  human_review_required: boolean;
+}
+
+export interface ApiAnalysisImportantTimestamp {
+  label: string;
+  timestamp_ms: number;
+  segment_ids: string[];
+  reason: string;
+}
+
+export interface ApiFindingReviewEntry {
+  decision: ReviewDecisionStatus;
+  note: string | null;
+  updated_at: string | null;
+}
+
+export interface ApiContentAnalysisSummary {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  video_id: string;
+  transcript_id: string;
+  status: BackendAnalysisStatus;
+  provider: string;
+  model: string;
+  prompt_version: string;
+  schema_version: string;
+  overall_summary: string;
+  overall_confidence: number | null;
+  uncertainty_notes: string[];
+  validation_warnings: string[];
+  topics_count: number;
+  key_moments_count: number;
+  repeated_sections_count: number;
+  unnecessary_sections_count: number;
+  important_timestamps_count: number;
+  is_complete: boolean;
+  error_code: string | null;
+  error_message: string | null;
+  active_job_id: string | null;
+  active_job_status: BackendPipelineJobStatus | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiContentAnalysisDetail extends ApiContentAnalysisSummary {
+  topics: ApiAnalysisTopic[];
+  key_moments: ApiAnalysisKeyMoment[];
+  repeated_sections: ApiAnalysisRepeatedSection[];
+  unnecessary_sections: ApiAnalysisUnnecessarySection[];
+  important_timestamps: ApiAnalysisImportantTimestamp[];
+  human_review_state: Record<string, ApiFindingReviewEntry>;
+}
+
+export interface ApiFindingReviewResponse {
+  analysis_id: string;
+  finding_id: string;
+  decision: ReviewDecisionStatus;
+  note: string | null;
+  updated_at: string;
+}
+
+export interface ApiLLMUsageRecord {
+  id: string;
+  stage: string;
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: string | number;
+  latency_ms: number;
+  status: string;
+  error_code: string | null;
+  created_at: string;
+}
+
+export interface ApiLLMUsageStageBreakdown {
+  stage: string;
+  call_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: string | number;
+}
+
+export interface ApiLLMUsageSummary {
+  video_id: string;
+  analysis_id: string | null;
+  call_count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_estimated_cost_usd: string | number;
+  by_stage: ApiLLMUsageStageBreakdown[];
+  records: ApiLLMUsageRecord[];
+}
+
+export async function triggerContentAnalysis(
+  videoId: string,
+  payload?: { force_rerun?: boolean },
+  signal?: AbortSignal,
+): Promise<ApiAnalysisTriggerResponse> {
+  return requestJson<ApiAnalysisTriggerResponse>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/analyze`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+      signal,
+    },
+  );
+}
+
+export async function getContentAnalysisStatus(
+  videoId: string,
+  signal?: AbortSignal,
+): Promise<ApiContentAnalysisSummary> {
+  return requestJson<ApiContentAnalysisSummary>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/analysis/status`,
+    { method: "GET", signal },
+  );
+}
+
+export async function getContentAnalysis(
+  videoId: string,
+  signal?: AbortSignal,
+): Promise<ApiContentAnalysisDetail> {
+  return requestJson<ApiContentAnalysisDetail>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/analysis`,
+    { method: "GET", signal },
+  );
+}
+
+export async function reviewAnalysisFinding(
+  videoId: string,
+  findingId: string,
+  payload: { decision: ReviewDecisionStatus; note?: string | null },
+  signal?: AbortSignal,
+): Promise<ApiFindingReviewResponse> {
+  return requestJson<ApiFindingReviewResponse>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/analysis/findings/${encodeURIComponent(findingId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function getAnalysisUsage(
+  videoId: string,
+  signal?: AbortSignal,
+): Promise<ApiLLMUsageSummary> {
+  return requestJson<ApiLLMUsageSummary>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/analysis/usage`,
+    { method: "GET", signal },
+  );
+}

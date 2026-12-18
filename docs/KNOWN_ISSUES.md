@@ -25,7 +25,7 @@ Track active technical blockers, host environment constraints, and deferred risk
 
 5. **Frontend `node_modules` Cleared on Host (`apps/web/node_modules/` Absent)**
    - **Observed:** `apps/web/node_modules/` and `apps/web/.next/` were intentionally reclaimed from `C:` after pushing Phase 2 so heavy JS dependencies live in GitHub Codespaces / Docker rather than consuming tight local disk space.
-   - **Impact:** After Phase 3 Step 3C and Phase 5 Step 3C frontend API wiring, `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, and `npm run build` are `DEFERRED` until executed inside GitHub Codespaces or the `web` Docker container.
+   - **Impact:** After Phase 3 Step 3C, Phase 5 Step 3C, and Phase 6 Step 6C frontend API wiring, `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, and `npm run build` are `DEFERRED` until executed inside GitHub Codespaces or the `web` Docker container.
 
 6. **No Active Antigravity Workspace Selected**
    - **Impact:** Workspace-level auto-discovery of `.agents/skills/` and `AGENTS.md` is most reliable when `content-intelligence-agent` is opened as the active workspace.
@@ -38,3 +38,7 @@ Track active technical blockers, host environment constraints, and deferred risk
 8. **Live `faster-whisper` Runtime Inference & Phase 5 Accuracy Matrix (`RUNTIME PENDING`)**
    - **Observed:** `faster-whisper` is declared exclusively under optional extra `[project.optional-dependencies].transcription` in `apps/worker/pyproject.toml` and imported lazily at runtime; weights and CTranslate2 binaries are not installed on host `C:`.
    - **Deferred Live Verification:** Alembic `0003_phase5_transcription_tables` `upgrade`/`downgrade` against PostgreSQL, containerized `test_transcribe_job` + `test_phase5_transcript_routes` HTTP integration, live end-to-end `POST /videos/{id}/transcribe` → ARQ `transcribe_video_audio` → `GET /transcript` + `export` (`srt`/`txt`/`json`), real CTranslate2 `faster-whisper` inference against 16 kHz WAV audio, and the Section 5.5 Accuracy Evaluation Matrix (studio speech, noisy audio, overlapping speakers, accents, non-English/code-switched languages, long recordings, pure silence, and music-heavy audio) remain `RUNTIME PENDING` until executed in cloud/Docker runtime.
+
+9. **Live LLM Provider Evaluation, Map-Reduce Long-Video Eval & Phase 6 Postgres Migration (`RUNTIME PENDING`)**
+   - **Observed:** No live external Gemini/OpenAI-compatible API calls are executed in automated CI or local host tests (`FakeLLMProvider` and mocked async sessions validate engine, repair, grounding, and budgets offline).
+   - **Deferred Live Verification:** Alembic `0004_phase6_content_intelligence_tables` `upgrade`/`downgrade` against PostgreSQL, containerized `test_intelligence_pipeline` (`arq`) + `test_intelligence_api` (`pydantic_settings`) suites, live `GEMINI_API_KEY` / OpenAI-compatible HTTP provider capability & cost benchmark on real multi-chunk long creator videos, and live end-to-end UI `AnalysisView` flow (`Generate Content Intelligence` → polling → timestamp jump → `Approve`/`Dismiss` human review) remain `RUNTIME PENDING` until executed in GitHub Codespaces or Docker.
