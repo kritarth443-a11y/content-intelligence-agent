@@ -126,6 +126,9 @@ export interface ApiVideo {
   storage_key: string | null;
   metadata: ApiVideoMetadata;
   assets: ApiVideoAsset[];
+  has_audio_asset?: boolean;
+  audio_asset_ready?: boolean;
+  missing_audio?: boolean;
   error_message: string | null;
   created_at: string;
   updated_at: string;
@@ -165,6 +168,71 @@ export interface ApiProcessingJob {
   created_at: string;
   updated_at: string;
   events: ApiJobEvent[];
+}
+
+export type BackendTranscriptStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type TranscriptExportFormat = "srt" | "txt" | "json";
+
+export interface ApiTranscriptTriggerRequest {
+  language_hint?: string | null;
+  vad_filter?: boolean;
+}
+
+export interface ApiTranscriptTriggerResponse {
+  transcript_id: string;
+  video_id: string;
+  project_id: string;
+  job_id: string;
+  arq_job_id: string | null;
+  status: BackendTranscriptStatus;
+  job_status: BackendPipelineJobStatus;
+  already_active: boolean;
+}
+
+export interface ApiTranscriptSegment {
+  id: string;
+  segment_index: number;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  language: string | null;
+  avg_logprob: number | null;
+  confidence: number | null;
+  no_speech_prob: number | null;
+  speaker_label: string | null;
+}
+
+export interface ApiTranscriptDetailResponse {
+  id: string;
+  project_id: string;
+  video_id: string;
+  audio_asset_id: string | null;
+  provider: string;
+  model_name: string;
+  language: string | null;
+  language_probability: number | null;
+  status: BackendTranscriptStatus;
+  duration_ms: number | null;
+  segment_count: number;
+  word_count: number;
+  warnings: string[];
+  limitation_note: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  active_job_id: string | null;
+  active_job_status: BackendPipelineJobStatus | null;
+  created_at: string;
+  updated_at: string;
+  segments: ApiTranscriptSegment[];
+  total_segments: number;
+  limit: number;
+  offset: number;
 }
 
 interface BackendErrorEnvelope {
@@ -486,4 +554,83 @@ export async function retryJob(
     method: "POST",
     signal,
   });
+}
+
+export async function triggerTranscription(
+  videoId: string,
+  payload?: ApiTranscriptTriggerRequest,
+  signal?: AbortSignal,
+): Promise<ApiTranscriptTriggerResponse> {
+  return requestJson<ApiTranscriptTriggerResponse>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/transcribe`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+      signal,
+    },
+  );
+}
+
+export async function getVideoTranscript(
+  videoId: string,
+  params?: {
+    q?: string;
+    offset?: number;
+    limit?: number;
+    start_ms?: number;
+    end_ms?: number;
+  },
+  signal?: AbortSignal,
+): Promise<ApiTranscriptDetailResponse> {
+  const query = new URLSearchParams();
+  if (params?.q && params.q.trim().length > 0) {
+    query.set("q", params.q.trim());
+  }
+  if (params?.offset !== undefined) {
+    query.set("offset", String(params.offset));
+  }
+  if (params?.limit !== undefined) {
+    query.set("limit", String(params.limit));
+  }
+  if (params?.start_ms !== undefined) {
+    query.set("start_ms", String(params.start_ms));
+  }
+  if (params?.end_ms !== undefined) {
+    query.set("end_ms", String(params.end_ms));
+  }
+  const suffix = query.toString();
+  return requestJson<ApiTranscriptDetailResponse>(
+    `/api/v1/videos/${encodeURIComponent(videoId)}/transcript${suffix ? `?${suffix}` : ""}`,
+    { method: "GET", signal },
+  );
+}
+
+export function buildTranscriptExportUrl(
+  videoId: string,
+  format: TranscriptExportFormat,
+): string {
+  return `${getApiBaseUrl()}/api/v1/videos/${encodeURIComponent(videoId)}/transcript/export?format=${encodeURIComponent(format)}`;
+}
+
+export async function downloadTranscriptExport(
+  videoId: string,
+  format: TranscriptExportFormat,
+  signal?: AbortSignal,
+): Promise<{ content: string; filename: string; contentType: string }> {
+  const url = buildTranscriptExportUrl(videoId, format);
+  const response = await fetch(url, {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] ?? `transcript.${format}`;
+  const contentType = response.headers.get("Content-Type") ?? "text/plain; charset=utf-8";
+  const content = await response.text();
+  return { content, filename, contentType };
 }

@@ -228,15 +228,26 @@ describe("Route pages", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders AnalysisPage with summary, topics, key moments, and searchable transcript", () => {
+  it("renders AnalysisPage with live transcript viewer heading and isolated Phase 6 previews", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
     render(<AnalysisPage />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Content Analysis" })).toBeInTheDocument();
     expect(screen.getByLabelText("Project")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Timestamped Transcript" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Phase 6 AI Insights Preview — Controlled Dev Fixture"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Video Summary" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Main Topics & Subtopics" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Key Moments" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Timestamped Transcript" })).toBeInTheDocument();
   });
 
   it("renders ClipsPage with 7-signal explainability and zero viral guarantee claims", () => {

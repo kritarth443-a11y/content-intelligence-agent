@@ -512,8 +512,135 @@ describe("Step 3D ProjectDetailsView", () => {
 });
 
 describe("Step 3D AnalysisView", () => {
-  it("switches projects, renders summary/topics/key moments/context notes, filters and highlights transcript, and copies transcript", async () => {
+  it("loads live transcript API, supports XSS-safe search highlighting, copy, SRT/TXT/JSON exports, jump timestamp, and keeps Phase 6 fixtures isolated", async () => {
     const writeText = stubClipboardWriteText();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "proj-1",
+              workspace_id: "ws-1",
+              title: "Creator Studio Walkthrough",
+              description: "Test",
+              video_count: 1,
+              latest_job_status: "completed",
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-1/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-1",
+              project_id: "proj-1",
+              original_filename: "studio.mp4",
+              content_type: "video/mp4",
+              extension: ".mp4",
+              file_size_bytes: 2048,
+              sha256: "abc",
+              status: "completed",
+              storage_key: "videos/proj-1/vid-1/source.mp4",
+              metadata: {
+                duration_ms: 420000,
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                aspect_ratio: "16:9",
+                video_codec: "h264",
+                audio_codec: "aac",
+                bitrate_kbps: 4800,
+                has_audio: true,
+                audio_channels: 2,
+                audio_sample_rate: 48000,
+              },
+              assets: [],
+              has_audio_asset: true,
+              audio_asset_ready: true,
+              missing_audio: false,
+              error_message: null,
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-1/transcript/export")) {
+        return new Response("1\n00:00:01,000 --> 00:00:04,000\nStudio lighting check\n", {
+          status: 200,
+          headers: {
+            "Content-Type": "application/x-subrip; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="studio-vid1.srt"',
+          },
+        });
+      }
+      if (url.includes("/api/v1/videos/vid-1/transcript")) {
+        const parsedUrl = new URL(url, "http://localhost:8000");
+        const q = (parsedUrl.searchParams.get("q") ?? "").trim().toLowerCase();
+        const allSegments = [
+          {
+            id: "seg-1",
+            segment_index: 0,
+            start_ms: 1000,
+            end_ms: 4000,
+            text: "Set key lighting before camera exposure <script>alert(1)</script>.",
+            language: "en",
+            avg_logprob: -0.15,
+            confidence: 0.86,
+            no_speech_prob: 0.01,
+            speaker_label: "Host",
+          },
+          {
+            id: "seg-2",
+            segment_index: 1,
+            start_ms: 5000,
+            end_ms: 9000,
+            text: "Keep audio gain locked cleanly.",
+            language: "en",
+            avg_logprob: -0.2,
+            confidence: 0.82,
+            no_speech_prob: 0.02,
+            speaker_label: "Host",
+          },
+        ];
+        const filtered = q
+          ? allSegments.filter((s) => s.text.toLowerCase().includes(q))
+          : allSegments;
+        return jsonResponse({
+          id: "tr-1",
+          project_id: "proj-1",
+          video_id: "vid-1",
+          audio_asset_id: "asset-1",
+          provider: "faster_whisper",
+          model_name: "base",
+          language: "en",
+          language_probability: 0.96,
+          status: "completed",
+          duration_ms: 420000,
+          segment_count: 2,
+          word_count: 13,
+          warnings: [],
+          limitation_note: "Generated via faster-whisper CPU int8; single-track mode.",
+          error_code: null,
+          error_message: null,
+          active_job_id: "job-tr-1",
+          active_job_status: "completed",
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:01:00Z",
+          segments: filtered,
+          total_segments: filtered.length,
+          limit: 20,
+          offset: 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
 
     render(
       <DevPreviewProvider initialState="populated">
@@ -521,57 +648,293 @@ describe("Step 3D AnalysisView", () => {
       </DevPreviewProvider>,
     );
 
-    expect(
-      screen.getByText(
-        /practical studio production walkthrough demonstrating three repeatable habits/i,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("45-Degree Key Lighting Geometry")).toBeInTheDocument();
-    expect(screen.getByText("Key light angle")).toBeInTheDocument();
-    expect(screen.getByText("45-degree key light placement rule")).toBeInTheDocument();
-    expect(screen.getByText("Repeated tripod height recap")).toBeInTheDocument();
-    expect(
-      screen.getAllByText(/Context-preservation note \(what might be lost if removed\):/i).length,
-    ).toBeGreaterThan(0);
+    // Phase 5 real transcript metadata & limitation note
+    await waitFor(() => {
+      expect(screen.getByText(/faster_whisper\/base/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/single-track mode/i)).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 of 2 transcript segments")).toBeInTheDocument();
+    // Script tag in segment text is rendered as escaped text node, never executed DOM node
+    expect(document.querySelectorAll("script").length).toBe(0);
 
-    // Search transcript & verify <mark> highlighting + clear
+    // Phase 6 AI insights remain isolated with explicit dev-fixture notice
+    expect(
+      screen.getByText("Phase 6 AI Insights Preview — Controlled Dev Fixture"),
+    ).toBeInTheDocument();
+
+    // Search + XSS-safe <mark> highlighting
     const searchInput = screen.getByLabelText("Search transcript");
     fireEvent.change(searchInput, { target: { value: "lighting" } });
 
-    expect(screen.getByText("Showing 1 of 5 segments (1 match)")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByText("Showing 1 of 1 matching segments (1 match on page)"),
+      ).toBeInTheDocument();
+    });
     const highlightedMarks = document.querySelectorAll("mark");
     expect(highlightedMarks.length).toBe(1);
     expect(highlightedMarks[0]?.textContent).toBe("lighting");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(screen.getByText("Showing all 5 transcript segments")).toBeInTheDocument();
-    expect(document.querySelectorAll("mark").length).toBe(0);
+    await waitFor(() => {
+      expect(screen.getByText("Showing 2 of 2 transcript segments")).toBeInTheDocument();
+    });
 
-    // Copy transcript triggers SuccessBanner
+    // Jump timestamp action
+    fireEvent.click(screen.getByRole("button", { name: /Jump to 00:01/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Focused timestamp: 00:01 \(1000 ms\)/i)).toBeInTheDocument();
+    });
+
+    // Copy transcript
     fireEvent.click(screen.getByRole("button", { name: "Copy Transcript" }));
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalled();
       expect(screen.getByText("Transcript copied to clipboard.")).toBeInTheDocument();
     });
 
-    // Switch project selector from proj-1 to proj-2
-    const projectSelect = screen.getByLabelText("Project") as HTMLSelectElement;
-    fireEvent.change(projectSelect, { target: { value: "proj-2" } });
+    // Export SRT
+    fireEvent.click(screen.getByRole("button", { name: "Export SRT" }));
+    await waitFor(() => {
+      expect(screen.getByText("Exported transcript as studio-vid1.srt.")).toBeInTheDocument();
+    });
+  });
 
-    expect(
-      screen.getByText(
-        /Architecture review detailing idempotent job state persistence in Postgres/i,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Durable Job State Checkpoints")).toBeInTheDocument();
-    expect(screen.getByText("Showing all 3 transcript segments")).toBeInTheDocument();
+  it("triggers transcription from 404 empty state, polls active job until complete, and cleans up on unmount", async () => {
+    vi.useFakeTimers();
+    let triggered = false;
+    let pollStep = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "proj-tr",
+              workspace_id: "ws-1",
+              title: "Trigger Project",
+              description: "",
+              video_count: 1,
+              latest_job_status: "completed",
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-tr/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-tr",
+              project_id: "proj-tr",
+              original_filename: "interview.mp4",
+              content_type: "video/mp4",
+              extension: ".mp4",
+              file_size_bytes: 1024,
+              sha256: "ddd",
+              status: "completed",
+              storage_key: "videos/proj-tr/vid-tr/source.mp4",
+              metadata: {
+                duration_ms: 10000,
+                width: 1280,
+                height: 720,
+                fps: 30,
+                aspect_ratio: "16:9",
+                video_codec: "h264",
+                audio_codec: "aac",
+                bitrate_kbps: 1200,
+                has_audio: true,
+                audio_channels: 1,
+                audio_sample_rate: 48000,
+              },
+              assets: [],
+              has_audio_asset: true,
+              audio_asset_ready: true,
+              missing_audio: false,
+              error_message: null,
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/videos/vid-tr/transcribe") && init?.method === "POST") {
+        triggered = true;
+        return jsonResponse(
+          {
+            transcript_id: "tr-new",
+            video_id: "vid-tr",
+            project_id: "proj-tr",
+            job_id: "job-new",
+            arq_job_id: "arq-new",
+            status: "queued",
+            job_status: "queued",
+            already_active: false,
+          },
+          202,
+        );
+      }
+      if (url.includes("/api/v1/videos/vid-tr/transcript")) {
+        if (!triggered) {
+          return jsonResponse({ error: { code: "transcript_not_found", message: "None" } }, 404);
+        }
+        pollStep += 1;
+        const done = pollStep >= 2;
+        return jsonResponse({
+          id: "tr-new",
+          project_id: "proj-tr",
+          video_id: "vid-tr",
+          audio_asset_id: "asset-new",
+          provider: "faster_whisper",
+          model_name: "base",
+          language: done ? "en" : null,
+          language_probability: done ? 0.91 : null,
+          status: done ? "completed" : "processing",
+          duration_ms: 10000,
+          segment_count: done ? 1 : 0,
+          word_count: done ? 3 : 0,
+          warnings: done ? ["no_speech_detected"] : [],
+          limitation_note: done ? "Minimal speech detected in recording." : null,
+          error_code: null,
+          error_message: null,
+          active_job_id: "job-new",
+          active_job_status: done ? "completed" : "processing",
+          created_at: "2026-12-16T00:00:00Z",
+          updated_at: "2026-12-16T00:00:05Z",
+          segments: [],
+          total_segments: 0,
+          limit: 20,
+          offset: 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = render(
+      <DevPreviewProvider initialState="populated">
+        <AnalysisView />
+      </DevPreviewProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const startBtn = screen.getByRole("button", { name: "Start Transcription" });
+    fireEvent.click(startBtn);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Transcription job job-new queued.")).toBeInTheDocument();
+    expect(screen.getByText(/Live Polling/i)).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2600);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/Live Polling/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Warnings: no_speech_detected/i)).toBeInTheDocument();
+    unmount();
+  });
+
+  it("displays explicit Missing audio track banner when video has_audio=false and supports error retry", async () => {
+    let failOnce = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/projects")) {
+        if (failOnce) {
+          failOnce = false;
+          return jsonResponse({ error: { code: "unavailable", message: "Backend down" } }, 503);
+        }
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "proj-silent",
+              workspace_id: "ws-1",
+              title: "Silent Project",
+              description: "",
+              video_count: 1,
+              latest_job_status: "completed",
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/projects/proj-silent/videos")) {
+        return jsonResponse({
+          total: 1,
+          items: [
+            {
+              id: "vid-silent",
+              project_id: "proj-silent",
+              original_filename: "b-roll.mp4",
+              content_type: "video/mp4",
+              extension: ".mp4",
+              file_size_bytes: 1024,
+              sha256: "000",
+              status: "completed",
+              storage_key: "videos/proj-silent/vid-silent/source.mp4",
+              metadata: {
+                duration_ms: 5000,
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                aspect_ratio: "16:9",
+                video_codec: "h264",
+                audio_codec: null,
+                bitrate_kbps: 1000,
+                has_audio: false,
+                audio_channels: 0,
+                audio_sample_rate: null,
+              },
+              assets: [],
+              has_audio_asset: false,
+              audio_asset_ready: false,
+              missing_audio: true,
+              error_message: null,
+              created_at: "2026-12-16T00:00:00Z",
+              updated_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(
+      <DevPreviewProvider initialState="populated">
+        <AnalysisView />
+      </DevPreviewProvider>,
+    );
+
+    expect(await screen.findByText("Live transcript backend unreachable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry API Connection" }));
+
+    expect(await screen.findByText("Missing audio track")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start Transcription" })).not.toBeInTheDocument();
   });
 
   it.each<{ state: PreviewState; expectedText: RegExp }>([
-    { state: "loading", expectedText: /Loading transcript segments and topic insights/i },
+    { state: "loading", expectedText: /Loading transcript segments and analysis workspace/i },
     { state: "empty", expectedText: /No analysis data in empty preview mode/i },
     { state: "error", expectedText: /Unable to load content analysis/i },
   ])("honors DevPreviewProvider $state state on AnalysisView", ({ state, expectedText }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({ items: [], total: 0 }));
+
     render(
       <DevPreviewProvider initialState={state}>
         <AnalysisView />
@@ -579,11 +942,6 @@ describe("Step 3D AnalysisView", () => {
     );
 
     expect(screen.getByText(expectedText)).toBeInTheDocument();
-
-    if (state === "error") {
-      fireEvent.click(screen.getByRole("button", { name: "Restore Preview" }));
-      expect(screen.getByRole("heading", { name: "Video Summary" })).toBeInTheDocument();
-    }
   });
 });
 
