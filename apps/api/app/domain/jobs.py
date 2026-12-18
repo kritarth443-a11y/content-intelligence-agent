@@ -57,6 +57,21 @@ class AnalyzeContentJobPayload(BaseModel):
     workspace_id: uuid.UUID
 
 
+class DiscoverClipsJobPayload(BaseModel):
+    """Phase 7 ARQ job payload for short-form clip discovery and scoring."""
+
+    job_id: uuid.UUID
+    clip_run_id: uuid.UUID
+    transcript_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    workspace_id: uuid.UUID
+    analysis_id: uuid.UUID | None = None
+    target_min_duration_ms: int = Field(default=20_000, ge=5_000, le=180_000)
+    target_max_duration_ms: int = Field(default=60_000, ge=5_000, le=180_000)
+    max_candidates: int = Field(default=12, ge=1, le=50)
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -87,4 +102,10 @@ class JobDispatcher(Protocol):
         self, payload: AnalyzeContentJobPayload
     ) -> DispatchedJob:
         """Enqueue a Phase 6 hierarchical transcript intelligence job."""
+        ...
+
+    async def enqueue_discover_clips(
+        self, payload: DiscoverClipsJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 7 short-form clip discovery and scoring job."""
         ...

@@ -55,6 +55,9 @@ class WorkerConfig(BaseSettings):
     llm_max_repair_attempts: int = Field(default=2, ge=0, le=5)
     max_llm_calls_per_analysis: int = Field(default=24, ge=1, le=200)
     max_estimated_cost_usd_per_analysis: float = Field(default=0.50, gt=0.0, le=50.0)
+    clip_prompt_version: str = Field(default="p7-v1", min_length=1, max_length=32)
+    max_clip_llm_calls_per_run: int = Field(default=12, ge=1, le=100)
+    max_clip_estimated_cost_usd_per_run: float = Field(default=0.35, gt=0.0, le=50.0)
 
     @field_validator("database_url")
     @classmethod

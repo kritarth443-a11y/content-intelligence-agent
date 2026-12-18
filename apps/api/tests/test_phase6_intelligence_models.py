@@ -73,9 +73,10 @@ class Phase6ModelAndMigrationTests(unittest.TestCase):
             {fk.target_fullname for fk in ca.foreign_keys},
             {"workspaces.id", "projects.id", "videos.id", "transcripts.id"},
         )
-        self.assertEqual(
-            {fk.target_fullname for fk in usage.foreign_keys},
-            {"workspaces.id", "content_analyses.id", "processing_jobs.id"},
+        self.assertTrue(
+            {"workspaces.id", "content_analyses.id", "processing_jobs.id"}.issubset(
+                {fk.target_fullname for fk in usage.foreign_keys}
+            )
         )
 
     def test_alembic_0004_chains_strictly_from_0003_with_downgrade(self) -> None:

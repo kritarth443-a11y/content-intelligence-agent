@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.domain.ingestion import (
     AnalysisStatus,
+    ClipReviewStatus,
+    ClipRunStatus,
+    ClipSourceType,
     PipelineJobStatus,
     ReviewDecisionStatus,
     TranscriptStatus,
@@ -382,3 +386,151 @@ class LLMUsageSummaryResponse(BaseModel):
     total_estimated_cost_usd: Decimal = Decimal("0.00000000")
     by_stage: list[LLMUsageStageBreakdownResponse] = Field(default_factory=list)
     records: list[LLMUsageRecordResponse] = Field(default_factory=list)
+
+
+class DiscoverClipsRequest(BaseModel):
+    analysis_id: uuid.UUID | None = None
+    target_min_duration_ms: int = Field(default=20_000, ge=5_000, le=180_000)
+    target_max_duration_ms: int = Field(default=60_000, ge=5_000, le=180_000)
+    max_candidates: int = Field(default=12, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _validate_duration_range(self) -> DiscoverClipsRequest:
+        if self.target_max_duration_ms < self.target_min_duration_ms:
+            raise ValueError("target_max_duration_ms must be >= target_min_duration_ms")
+        return self
+
+
+class ClipRunTriggerResponse(BaseModel):
+    clip_run_id: uuid.UUID
+    transcript_id: uuid.UUID
+    analysis_id: uuid.UUID | None = None
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    job_id: uuid.UUID
+    arq_job_id: str | None = None
+    status: ClipRunStatus
+    job_status: PipelineJobStatus
+    already_active: bool = False
+
+
+class ClipRunSummaryResponse(BaseModel):
+    clip_run_id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    video_id: uuid.UUID
+    transcript_id: uuid.UUID
+    analysis_id: uuid.UUID | None = None
+    status: ClipRunStatus
+    provider: str
+    model: str
+    prompt_version: str
+    schema_version: str
+    source_mode: str
+    target_min_duration_ms: int
+    target_max_duration_ms: int
+    max_candidates: int
+    input_fingerprint: str | None = None
+    candidate_count: int = 0
+    suppressed_count: int = 0
+    rubric_weights: dict[str, float] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+    error_code: str | None = None
+    error_message: str | None = None
+    job_id: uuid.UUID | None = None
+    job_status: PipelineJobStatus | None = None
+    job_stage: str | None = None
+    job_percent: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ClipStructureMarkersResponse(BaseModel):
+    opening_start_ms: int = Field(ge=0)
+    opening_end_ms: int = Field(gt=0)
+    context_start_ms: int = Field(ge=0)
+    context_end_ms: int = Field(gt=0)
+    main_point_start_ms: int = Field(ge=0)
+    main_point_end_ms: int = Field(gt=0)
+    ending_start_ms: int = Field(ge=0)
+    ending_end_ms: int = Field(gt=0)
+
+
+class ClipRubricSignalsResponse(BaseModel):
+    hook_strength: float = Field(ge=0.0, le=100.0)
+    context_completeness: float = Field(ge=0.0, le=100.0)
+    standalone_value: float = Field(ge=0.0, le=100.0)
+    information_density: float = Field(ge=0.0, le=100.0)
+    storytelling_quality: float = Field(ge=0.0, le=100.0)
+    opening_and_ending_quality: float = Field(ge=0.0, le=100.0)
+    duration_suitability: float = Field(ge=0.0, le=100.0)
+    score_reasoning: dict[str, str] = Field(default_factory=dict)
+
+
+class ClipCandidateResponse(BaseModel):
+    id: uuid.UUID
+    clip_run_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    rank_order: int
+    candidate_index: int
+    source_type: ClipSourceType
+    start_ms: int
+    end_ms: int
+    original_start_ms: int
+    original_end_ms: int
+    duration_ms: int
+    title_hint: str
+    opening_hook_excerpt: str
+    transcript_excerpt: str
+    segment_ids: list[str] = Field(default_factory=list)
+    structure_markers: ClipStructureMarkersResponse
+    signals: ClipRubricSignalsResponse
+    overall_score: float = Field(ge=0.0, le=100.0)
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    boundary_warnings: list[str] = Field(default_factory=list)
+    overlap_warnings: list[str] = Field(default_factory=list)
+    is_suppressed: bool = False
+    suppressed_by_candidate_id: uuid.UUID | None = None
+    suppression_reason: str | None = None
+    review_status: ClipReviewStatus
+    reviewed_at: datetime | None = None
+    boundary_adjusted: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class ClipCandidateListResponse(BaseModel):
+    run: ClipRunSummaryResponse
+    total_active: int
+    total_suppressed: int
+    items: list[ClipCandidateResponse] = Field(default_factory=list)
+
+
+class UpdateClipBoundariesRequest(BaseModel):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    snap_to_segments: bool = False
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> UpdateClipBoundariesRequest:
+        if self.end_ms <= self.start_ms:
+            raise ValueError("end_ms must be strictly greater than start_ms")
+        return self
+
+
+class ReviewClipRequest(BaseModel):
+    decision: ClipReviewStatus
+
+
+class ClipRunUsageSummaryResponse(BaseModel):
+    video_id: uuid.UUID
+    clip_run_id: uuid.UUID | None = None
+    call_count: int = 0
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
+    total_estimated_cost_usd: Decimal = Decimal("0.00000000")
+    by_stage: list[LLMUsageStageBreakdownResponse] = Field(default_factory=list)
+    records: list[LLMUsageRecordResponse] = Field(default_factory=list)
+

@@ -44,7 +44,7 @@ class LLMUsageTelemetry:
 
     provider: str
     model: str
-    stage: Literal["map", "reduce", "repair", "single_pass"]
+    stage: Literal["map", "reduce", "repair", "single_pass", "clip_scoring", "clip_repair"]
     input_tokens: int
     output_tokens: int
     estimated_cost_usd: Decimal
@@ -186,7 +186,7 @@ class LLMRequest:
 
     system_prompt: str
     user_prompt: str
-    stage: Literal["map", "reduce", "repair", "single_pass"] = "single_pass"
+    stage: Literal["map", "reduce", "repair", "single_pass", "clip_scoring", "clip_repair"] = "single_pass"
     timeout_seconds: float = 60.0
     temperature: float = 0.1
     json_schema: dict[str, Any] | None = None
@@ -229,6 +229,8 @@ class FakeLLMProvider(LLMProvider):
             outcome = self._queue.pop(0)
         elif self._response_factory is not None:
             outcome = self._response_factory(request)
+        elif request.stage in {"clip_scoring", "clip_repair"}:
+            outcome = json.dumps({"evaluations": []})
         else:
             outcome = json.dumps(
                 {
@@ -482,6 +484,7 @@ async def generate_structured_with_repair(
     *,
     max_repair_attempts: int = 2,
     repair_prompt_builder: Callable[[str, str], tuple[str, str]] | None = None,
+    repair_stage: Literal["repair", "clip_repair"] = "repair",
 ) -> tuple[SchemaT, list[LLMUsageTelemetry]]:
     """Invoke LLMProvider, validate strict Pydantic schema, and repair invalid JSON up to limit."""
     telemetry_log: list[LLMUsageTelemetry] = []
@@ -518,7 +521,7 @@ async def generate_structured_with_repair(
             current_req = LLMRequest(
                 system_prompt=sys_p,
                 user_prompt=usr_p,
-                stage="repair",
+                stage=repair_stage,
                 timeout_seconds=request.timeout_seconds,
                 temperature=0.0,
                 json_schema=request.json_schema,
