@@ -1,0 +1,115 @@
+export type NavIconKey = "dashboard" | "upload" | "projects" | "analysis" | "clips" | "settings";
+
+export interface NavItem {
+  id: NavIconKey;
+  label: string;
+  href: string;
+  description: string;
+  matchPrefix?: boolean;
+}
+
+export interface BreadcrumbItem {
+  label: string;
+  href?: string;
+}
+
+export interface RouteHeaderMeta {
+  title: string;
+  breadcrumbs: BreadcrumbItem[];
+}
+
+export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    href: "/dashboard",
+    description: "Workspace overview and live backend readiness",
+  },
+  {
+    id: "upload",
+    label: "Upload",
+    href: "/upload",
+    description: "Ingest and validate long-form creator video",
+  },
+  {
+    id: "projects",
+    label: "Projects",
+    href: "/projects",
+    description: "Manage video projects and processing workspaces",
+    matchPrefix: true,
+  },
+  {
+    id: "analysis",
+    label: "Analysis",
+    href: "/analysis",
+    description: "Timestamped transcript and topic intelligence",
+  },
+  {
+    id: "clips",
+    label: "Clips",
+    href: "/clips",
+    description: "7-signal explainable short-form clip candidates",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    href: "/settings",
+    description: "Local workspace defaults and readiness checks",
+  },
+] as const;
+
+export function normalizePathname(pathname: string | null | undefined): string {
+  if (!pathname) {
+    return "/dashboard";
+  }
+  if (pathname.length > 1 && pathname.endsWith("/")) {
+    return pathname.slice(0, -1);
+  }
+  return pathname;
+}
+
+export function isNavItemActive(item: NavItem, pathname: string | null | undefined): boolean {
+  const current = normalizePathname(pathname);
+  if (current === item.href) {
+    return true;
+  }
+  if (item.matchPrefix && current.startsWith(`${item.href}/`)) {
+    return true;
+  }
+  return false;
+}
+
+export function getRouteHeaderMeta(pathname: string | null | undefined): RouteHeaderMeta {
+  const current = normalizePathname(pathname);
+
+  if (current === "/" || current === "/dashboard") {
+    return {
+      title: "Dashboard",
+      breadcrumbs: [{ label: "Workspace" }, { label: "Dashboard" }],
+    };
+  }
+
+  if (current.startsWith("/projects/")) {
+    return {
+      title: "Project Workspace",
+      breadcrumbs: [
+        { label: "Workspace" },
+        { label: "Projects", href: "/projects" },
+        { label: "Project Workspace" },
+      ],
+    };
+  }
+
+  const matched = PRIMARY_NAV_ITEMS.find((item) => isNavItemActive(item, current));
+  if (matched) {
+    return {
+      title: matched.label,
+      breadcrumbs: [{ label: "Workspace" }, { label: matched.label }],
+    };
+  }
+
+  return {
+    title: "Workspace",
+    breadcrumbs: [{ label: "Workspace" }],
+  };
+}

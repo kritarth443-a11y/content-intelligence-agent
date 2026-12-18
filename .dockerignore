@@ -1,0 +1,44 @@
+# Version control & local virtual environments
+.git/
+.venv/
+venv/
+**/.venv/
+**/venv/
+
+# Frontend build & dependencies (prevents host node_modules/.next from overwriting container layers)
+**/node_modules/
+**/.next/
+apps/web/out/
+apps/web/.turbo/
+
+# Python caches, bytecode & test/coverage artifacts
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+**/*.egg-info/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.coverage
+**/htmlcov/
+
+# Environment secrets (keep .env.example templates available)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Local media, temporary working files & logs
+storage/
+tmp/
+uploads/
+exports/
+**/*.log
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

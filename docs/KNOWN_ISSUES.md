@@ -1,0 +1,32 @@
+# Known Issues & Environmental Limitations
+
+Track active technical blockers, host environment constraints, and deferred risks here.
+
+---
+
+## Active Environment Limitations (Audited 2026-12-16)
+
+1. **Docker Desktop & WSL2 Not Installed**
+   - **Observed:** `docker` not in `PATH`, `C:\Program Files\Docker\Docker\Docker Desktop.exe` absent, `wsl --status` reports WSL is not installed.
+   - **Impact:** Blocks `docker compose config`, container builds (`api`, `worker`, `web`), and live PostgreSQL/Redis integration tests in Phase 1 and full-stack Phase 2 verification.
+   - **Disk Constraint:** `C:` has `10.84 GB` free (`128.41 GB` used), whereas `D:` has `89.18 GB` free (`8.48 GB` used). Configure Docker Desktop / WSL2 disk image storage on `D:\Docker` when installing.
+
+2. **Node.js & npm — Resolved (`2026-12-16`)**
+   - **Observed:** Node.js `v26.15.0` and npm `11.21.3` are installed at `C:\Program Files\nodejs\`.
+   - **Note:** When invoking commands in shell sessions where `C:\Program Files\nodejs` is not yet on the default `PATH`, prepend `C:\Program Files\nodejs` to `PATH`.
+
+3. **Python 3.12 Not Installed on Host (`3.14.4` Only)**
+   - **Observed:** Host only has Python `3.14.4` (`C:\Users\Dell 1\AppData\Local\Python\pythoncore-3.14-64`), and bare `python`/`py` resolve to `WindowsApps` aliases that fail outside an activated venv.
+   - **Impact:** Blocks running `apps/api` and `apps/worker` `pytest` suites directly on host without modifying the preserved Lesson 01 `venv/`. Docker `python:3.12-slim` containers (`ADR-002`) remain the primary target.
+
+4. **FFmpeg & `ffprobe` Not Installed on Host**
+   - **Observed:** `ffmpeg` and `ffprobe` not in `PATH`.
+   - **Impact:** Not needed for Phase 1/2; required starting Phase 3/4.
+
+5. **No Active Antigravity Workspace Selected**
+   - **Impact:** Workspace-level auto-discovery of `.agents/skills/` and `AGENTS.md` is most reliable when `content-intelligence-agent` is opened as the active workspace.
+   - **Mitigation:** Set `C:\Users\Dell 1\.gemini\antigravity\scratch\content-intelligence-agent` as the active workspace.
+
+6. **Playwright / Headless Browser Automation Not Installed on Host**
+   - **Observed:** Playwright and headless browser CDP automation tooling are not installed on the host.
+   - **Impact:** Live runtime verification of `apps/web` checked HTTP status codes, SSR-rendered HTML responses, and `next start` server logs across all routes, while client-side rendering, state transitions, and DOM interactions were verified via Vitest and Testing Library (`jsdom`).

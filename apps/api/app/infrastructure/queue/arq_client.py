@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+import logging
+import time
+import uuid
+
+from arq import create_pool
+from arq.connections import ArqRedis, RedisSettings
+
+from app.core.config import Settings
+from app.core.exceptions import ServiceUnavailableError
+from app.domain.health import DependencyCheck, DependencyState
+from app.domain.jobs import DispatchedJob, JobDispatcher, JobState, PingJobPayload
+
+logger = logging.getLogger(__name__)
+
+
+class RedisQueueManager:
+    """Manages the ARQ Redis connection pool and health checks."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._redis_settings = RedisSettings.from_dsn(settings.redis_url)
+        self._timeout_seconds = settings.redis_ping_timeout_seconds
+        self._pool: ArqRedis | None = None
+
+    async def connect(self) -> None:
+        if self._pool is not None:
+            return
+        try:
+            self._pool = await asyncio.wait_for(
+                create_pool(self._redis_settings),
+                timeout=self._timeout_seconds,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Redis pool connection failed during startup; readiness will report degraded",
+                extra={"extra_fields": {"error_type": type(exc).__name__}},
+            )
+            self._pool = None
+
+    async def get_pool(self) -> ArqRedis:
+        if self._pool is None:
+            await self.connect()
+        if self._pool is None:
+            raise ServiceUnavailableError("Redis queue is currently unavailable.")
+        return self._pool
+
+    async def ping(self) -> DependencyCheck:
+        started = time.perf_counter()
+        try:
+            pool = await self.get_pool()
+            await asyncio.wait_for(pool.ping(), timeout=self._timeout_seconds)
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+            return DependencyCheck(status=DependencyState.UP, latency_ms=elapsed_ms)
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+            return DependencyCheck(
+                status=DependencyState.DOWN,
+                latency_ms=elapsed_ms,
+                detail=f"Redis readiness check failed: {type(exc).__name__}",
+            )
+
+    async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.aclose()
+            self._pool = None
+
+
+class ArqJobDispatcher(JobDispatcher):
+    """Dispatches background jobs to the ARQ worker via Redis."""
+
+    def __init__(self, queue_manager: RedisQueueManager) -> None:
+        self._queue_manager = queue_manager
+
+    async def enqueue_ping(self, payload: PingJobPayload) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(uuid.uuid4())
+        job = await pool.enqueue_job(
+            "ping_job",
+            payload.model_dump(),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="ping_job",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )

@@ -1,0 +1,202 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import AnalysisPage from "@/app/analysis/page";
+import ClipsPage from "@/app/clips/page";
+import DashboardPage from "@/app/dashboard/page";
+import HomePage from "@/app/page";
+import ProjectDetailPage from "@/app/projects/[projectId]/page";
+import ProjectsPage from "@/app/projects/page";
+import SettingsPage from "@/app/settings/page";
+import UploadPage from "@/app/upload/page";
+import { AppShell } from "@/components/shell";
+
+const { mockRedirect, getPathname, setPathname } = vi.hoisted(() => {
+  let pathname = "/dashboard";
+  return {
+    mockRedirect: vi.fn((url: string) => {
+      throw new Error(`NEXT_REDIRECT:${url}`);
+    }),
+    getPathname: () => pathname,
+    setPathname: (next: string) => {
+      pathname = next;
+    },
+  };
+});
+
+vi.mock("next/navigation", () => ({
+  redirect: mockRedirect,
+  usePathname: () => getPathname(),
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+function makeHealthyResponse() {
+  return new Response(
+    JSON.stringify({
+      status: "ok",
+      service: "Content Intelligence Agent",
+      version: "0.1.0",
+      environment: "test",
+      timestamp: "2026-12-16T00:00:00Z",
+      dependencies: {
+        database: { status: "up", latency_ms: 1.5, detail: null },
+        redis: { status: "up", latency_ms: 0.9, detail: null },
+      },
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  mockRedirect.mockClear();
+  setPathname("/dashboard");
+});
+
+describe("Route pages", () => {
+  it("redirects '/' (HomePage) to '/dashboard'", () => {
+    expect(() => HomePage()).toThrow("NEXT_REDIRECT:/dashboard");
+    expect(mockRedirect).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("renders DashboardPage inside AppShell with live HealthStatusCard and Step 3C overview", async () => {
+    setPathname("/dashboard");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthyResponse());
+
+    render(
+      <AppShell>
+        <DashboardPage />
+      </AppShell>,
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Creator Dashboard" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Phase 2 UI Preview")).toBeInTheDocument();
+    expect(screen.getByText("Controlled Dev Fixture")).toBeInTheDocument();
+    expect(screen.getByText("Total Projects")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recent Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recent Activity" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Quick Upload" })).toHaveAttribute("href", "/upload");
+    expect(screen.getByText("Backend Readiness")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText("API Online")).toBeInTheDocument();
+      expect(screen.getByText("OK")).toBeInTheDocument();
+    });
+  });
+
+  it("renders UploadPage with Step 3C ingestion preview controls and safeguards", () => {
+    render(<UploadPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Upload Video" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Phase 2 UI Preview — Backend ingestion connects in Phase 3/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Target Project")).toBeInTheDocument();
+    expect(screen.getByText("Magic-Byte & ffprobe Check")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View Projects Workspace" })).toHaveAttribute(
+      "href",
+      "/projects",
+    );
+  });
+
+  it("renders ProjectsPage with search, status filters, and fixture catalog", () => {
+    render(<ProjectsPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Search projects")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New Project" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Upload Video" })).toHaveAttribute("href", "/upload");
+    expect(screen.getByText("Creator Workflow Walkthrough (Fixture)")).toBeInTheDocument();
+  });
+
+  it("renders async ProjectDetailPage for known fixtures and safely decodes/sanitizes projectId", async () => {
+    const knownElement = await ProjectDetailPage({
+      params: Promise.resolve({ projectId: "proj-1" }),
+    });
+    const { unmount: unmountKnown } = render(knownElement);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Project proj-1" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Pipeline Stage Progress" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Extracted Video Metadata" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recent Job Events Log" })).toBeInTheDocument();
+    unmountKnown();
+
+    const validElement = await ProjectDetailPage({
+      params: Promise.resolve({ projectId: "proj%2D123" }),
+    });
+    const { unmount } = render(validElement);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Project proj-123" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Project not found in controlled dev fixtures" }),
+    ).toBeInTheDocument();
+    unmount();
+
+    // Malformed percent sequence and control characters must not throw and must be sanitized
+    const malformedElement = await ProjectDetailPage({
+      params: Promise.resolve({ projectId: "%E0%A4%A\u0000\u0007" }),
+    });
+    const { unmount: unmountMalformed } = render(malformedElement);
+    expect(screen.getByRole("heading", { level: 1, name: "Project %E0%A4%A" })).toBeInTheDocument();
+    unmountMalformed();
+
+    // Overlong ID is clamped to 64 characters
+    const longId = "a".repeat(80);
+    const longElement = await ProjectDetailPage({
+      params: Promise.resolve({ projectId: longId }),
+    });
+    render(longElement);
+    expect(
+      screen.getByRole("heading", { level: 1, name: `Project ${"a".repeat(64)}` }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders AnalysisPage with summary, topics, key moments, and searchable transcript", () => {
+    render(<AnalysisPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Content Analysis" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Video Summary" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Main Topics & Subtopics" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Key Moments" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Timestamped Transcript" })).toBeInTheDocument();
+  });
+
+  it("renders ClipsPage with 7-signal explainability and zero viral guarantee claims", () => {
+    render(<ClipsPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Clip Candidates" })).toBeInTheDocument();
+    expect(screen.getByText("Explainable Scoring Indicators")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("heading", { name: "7-Dimension Explainable Score Breakdown" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/viral guarantee/i)).not.toBeInTheDocument();
+  });
+
+  it("renders SettingsPage with preferences, workspace profile, and live HealthStatusCard", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthyResponse());
+
+    render(<SettingsPage />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Workspace Settings" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Clip & Subtitle Defaults" })).toBeInTheDocument();
+    expect(screen.getByText("Local Dev Workspace")).toBeInTheDocument();
+    expect(screen.getByText("Auth arrives in Phase 10")).toBeInTheDocument();
+    expect(screen.getByText("Backend Readiness")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText("OK")).toBeInTheDocument();
+    });
+  });
+});
