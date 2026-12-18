@@ -12,6 +12,7 @@ from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.queue.arq_client import ArqJobDispatcher, RedisQueueManager
 from app.infrastructure.storage.base import StorageBackend
 from app.services.health_service import HealthService
+from app.services.intelligence_service import IntelligenceService
 from app.services.project_service import ProjectService
 from app.services.transcript_service import TranscriptService
 from app.services.upload_service import UploadService
@@ -90,6 +91,20 @@ def get_transcript_service(
     settings: Settings = Depends(get_app_settings),
 ) -> TranscriptService:
     return TranscriptService(
+        session=session,
+        storage=storage,
+        dispatcher=dispatcher,
+        settings=settings,
+    )
+
+
+def get_intelligence_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    settings: Settings = Depends(get_app_settings),
+) -> IntelligenceService:
+    return IntelligenceService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,

@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_worker_config
+from app.jobs.analyze_content import analyze_video_content
 from app.jobs.health_ping import ping_job
 from app.jobs.probe_metadata import probe_video_metadata
 from app.jobs.transcribe_audio import transcribe_video_audio
@@ -38,6 +39,12 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["transcription_download_root"] = _config.transcription_download_root
     ctx["transcription_vad_filter"] = _config.transcription_vad_filter
     ctx["transcription_timeout_seconds"] = _config.transcription_timeout_seconds
+    ctx["llm_provider"] = _config.llm_provider
+    ctx["llm_model_id"] = _config.llm_model_id
+    ctx["llm_timeout_seconds"] = _config.llm_timeout_seconds
+    ctx["llm_max_repair_attempts"] = _config.llm_max_repair_attempts
+    ctx["max_llm_calls_per_analysis"] = _config.max_llm_calls_per_analysis
+    ctx["max_estimated_cost_usd_per_analysis"] = str(_config.max_estimated_cost_usd_per_analysis)
     temp_root = Path(_config.media_temp_root) if _config.media_temp_root else None
     swept = sweep_stale_workspaces(
         temp_root,
@@ -69,7 +76,7 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     """ARQ WorkerSettings entrypoint (`arq app.main.WorkerSettings`)."""
 
-    functions = [ping_job, probe_video_metadata, transcribe_video_audio]
+    functions = [ping_job, probe_video_metadata, transcribe_video_audio, analyze_video_content]
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries
     job_timeout = _config.arq_job_timeout_seconds

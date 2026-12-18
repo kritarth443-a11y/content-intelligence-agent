@@ -13,6 +13,7 @@ from app.core.config import Settings
 from app.core.exceptions import ServiceUnavailableError
 from app.domain.health import DependencyCheck, DependencyState
 from app.domain.jobs import (
+    AnalyzeContentJobPayload,
     DispatchedJob,
     JobDispatcher,
     JobState,
@@ -127,6 +128,24 @@ class ArqJobDispatcher(JobDispatcher):
         return DispatchedJob(
             job_id=resolved_id,
             job_name="transcribe_video_audio",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_analyze_content(
+        self, payload: AnalyzeContentJobPayload
+    ) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(payload.job_id)
+        job = await pool.enqueue_job(
+            "analyze_video_content",
+            payload.model_dump(mode="json"),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="analyze_video_content",
             state=JobState.PENDING,
             enqueued_at=datetime.now(timezone.utc),
         )

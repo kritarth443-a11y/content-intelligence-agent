@@ -46,6 +46,17 @@ class TranscribeAudioJobPayload(BaseModel):
     vad_filter: bool = True
 
 
+class AnalyzeContentJobPayload(BaseModel):
+    """Phase 6 ARQ job payload for running hierarchical content intelligence."""
+
+    job_id: uuid.UUID
+    analysis_id: uuid.UUID
+    transcript_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    workspace_id: uuid.UUID
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -70,4 +81,10 @@ class JobDispatcher(Protocol):
         self, payload: TranscribeAudioJobPayload
     ) -> DispatchedJob:
         """Enqueue a Phase 5 speech-to-text transcription job."""
+        ...
+
+    async def enqueue_analyze_content(
+        self, payload: AnalyzeContentJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 6 hierarchical transcript intelligence job."""
         ...

@@ -1,5 +1,11 @@
 """Phase 6 content intelligence prep, LLM provider abstraction, schemas, and grounding."""
 
+from app.intelligence.engine import (
+    ContentIntelligenceEngine,
+    EngineExecutionResult,
+    EngineStageUpdate,
+    IntelligenceEngineConfig,
+)
 from app.intelligence.prep import (
     NormalizedThoughtUnit,
     PreparedTranscriptPlan,
@@ -10,6 +16,16 @@ from app.intelligence.prep import (
     estimate_tokens,
     group_into_thought_units,
     normalize_utterance_text,
+)
+from app.intelligence.prompts import (
+    PROMPT_VERSION,
+    SCHEMA_VERSION,
+    build_json_repair_prompt,
+    build_map_chunk_prompt,
+    build_reduce_synthesis_prompt,
+    build_single_pass_prompt,
+    escape_untrusted_transcript_text,
+    format_chunk_for_prompt,
 )
 from app.intelligence.providers import (
     FakeLLMProvider,
@@ -43,10 +59,14 @@ from app.intelligence.schemas import (
 from app.intelligence.validator import validate_and_ground_intelligence
 
 __all__ = [
+    "ContentIntelligenceEngine",
     "ContentIntelligenceResult",
+    "EngineExecutionResult",
+    "EngineStageUpdate",
     "FakeLLMProvider",
     "GeminiHTTPProvider",
     "ImportantTimestampItem",
+    "IntelligenceEngineConfig",
     "KeyMomentItem",
     "LLMConfigurationError",
     "LLMError",
@@ -61,18 +81,26 @@ __all__ = [
     "LLMValidationError",
     "NormalizedThoughtUnit",
     "OpenAICompatibleHTTPProvider",
+    "PROMPT_VERSION",
     "PreparedTranscriptPlan",
     "RawTranscriptSegmentInput",
     "RepeatedSectionItem",
+    "SCHEMA_VERSION",
     "TimestampEvidence",
     "TopicItem",
     "TranscriptChunkSpec",
     "UnnecessarySectionItem",
+    "build_json_repair_prompt",
+    "build_map_chunk_prompt",
+    "build_reduce_synthesis_prompt",
+    "build_single_pass_prompt",
     "build_transcript_plan",
     "compute_transcript_hash",
     "create_llm_provider",
+    "escape_untrusted_transcript_text",
     "estimate_cost_usd",
     "estimate_tokens",
+    "format_chunk_for_prompt",
     "generate_structured_with_repair",
     "group_into_thought_units",
     "normalize_utterance_text",

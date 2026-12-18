@@ -47,6 +47,15 @@ class WorkerConfig(BaseSettings):
     transcription_vad_filter: bool = Field(default=True)
     transcription_timeout_seconds: float = Field(default=600.0, gt=5.0, le=3600.0)
 
+    llm_provider: Literal["fake", "mock", "gemini", "openai", "openai_compatible"] = Field(
+        default="gemini"
+    )
+    llm_model_id: str | None = Field(default=None)
+    llm_timeout_seconds: float = Field(default=60.0, gt=1.0, le=600.0)
+    llm_max_repair_attempts: int = Field(default=2, ge=0, le=5)
+    max_llm_calls_per_analysis: int = Field(default=24, ge=1, le=200)
+    max_estimated_cost_usd_per_analysis: float = Field(default=0.50, gt=0.0, le=50.0)
+
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
@@ -66,6 +75,10 @@ class WorkerConfig(BaseSettings):
         if self.env == "production" and self.transcription_provider in {"fake", "mock"}:
             raise ValueError(
                 "TRANSCRIPTION_PROVIDER cannot use mock/fake providers when ENV=production."
+            )
+        if self.env == "production" and self.llm_provider in {"fake", "mock"}:
+            raise ValueError(
+                "LLM_PROVIDER cannot use mock/fake providers when ENV=production."
             )
         return self
 
