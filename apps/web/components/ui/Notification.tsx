@@ -6,6 +6,7 @@ export interface NotificationProps {
   variant?: NotificationVariant;
   title?: string;
   message: string;
+  action?: ReactNode;
   onDismiss?: () => void;
   className?: string;
 }
@@ -66,6 +67,7 @@ export function Notification({
   variant = "info",
   title,
   message,
+  action,
   onDismiss,
   className,
 }: NotificationProps) {
@@ -87,6 +89,7 @@ export function Notification({
       <div className="min-w-0 flex-1">
         {title ? <p className="font-semibold">{title}</p> : null}
         <p className={title ? "mt-0.5 text-zinc-200/90" : ""}>{message}</p>
+        {action ? <div className="mt-2.5">{action}</div> : null}
       </div>
       {onDismiss ? (
         <button

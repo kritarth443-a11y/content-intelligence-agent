@@ -8,7 +8,7 @@ import { ProfileSecurityTab } from "@/components/settings/ProfileSecurityTab";
 import { WorkspaceMembersTab } from "@/components/settings/WorkspaceMembersTab";
 import { OpsHealthPanel } from "@/components/ops/OpsHealthPanel";
 import { useDevPreview } from "@/components/shell";
-import { HealthStatusCard } from "@/components/system";
+import { HealthStatusCard } from "@/components/HealthStatusCard";
 import {
   Button,
   Card,
@@ -57,14 +57,14 @@ const ASPECT_RATIO_OPTIONS: { value: AspectRatioOption; label: string }[] = [
 ];
 
 const SUBTITLE_STYLE_OPTIONS: { value: SubtitleStylePreset; label: string }[] = [
-  { value: "clean", label: "Clean Minimal" },
-  { value: "bold-highlight", label: "Bold Keyword Highlight" },
-  { value: "minimal", label: "Subtle Caption Bar" },
+  { value: "clean_sans", label: "Clean Minimal" },
+  { value: "bold_creator", label: "Bold Keyword Highlight" },
+  { value: "minimal_caption", label: "Subtle Caption Bar" },
 ];
 
 const SUBTITLE_POSITION_OPTIONS: { value: SubtitlePosition; label: string }[] = [
   { value: "bottom", label: "Bottom Safe Zone" },
-  { value: "center", label: "Lower Center" },
+  { value: "middle", label: "Lower Center" },
 ];
 
 function validateClipLengthBounds(

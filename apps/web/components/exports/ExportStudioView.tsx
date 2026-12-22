@@ -273,8 +273,9 @@ export function ExportStudioView({
         setProjects(projRes.items);
         setTemplates(tplRes.items);
         setBrandAssets(assetRes.items);
-        if (tplRes.items.length > 0 && !selectedTemplateId) {
-          applyTemplateConfig(tplRes.items[0]);
+        const firstTemplate = tplRes.items[0];
+        if (firstTemplate && !selectedTemplateId) {
+          applyTemplateConfig(firstTemplate);
         }
         setSelectedProjectId((curr) => {
           if (curr && projRes.items.some((p) => p.id === curr)) {
@@ -573,7 +574,8 @@ export function ExportStudioView({
 
   function handleAddCue() {
     const clipDuration = subtitleTrack?.clip_duration_ms ?? selectedClip?.duration_ms ?? 15000;
-    const lastEnd = draftCues.length > 0 ? draftCues[draftCues.length - 1].end_ms : 0;
+    const lastCue = draftCues[draftCues.length - 1];
+    const lastEnd = lastCue ? lastCue.end_ms : 0;
     const startMs = Math.min(lastEnd, Math.max(0, clipDuration - 1000));
     const endMs = Math.min(clipDuration, startMs + 2000);
     if (endMs <= startMs) {
@@ -1010,8 +1012,8 @@ export function ExportStudioView({
                         >
                           <span className="rounded bg-black/70 px-2 py-1">
                             {captionStyle.uppercase
-                              ? draftCues[0].text.toUpperCase()
-                              : draftCues[0].text}
+                              ? (draftCues[0]?.text ?? "").toUpperCase()
+                              : (draftCues[0]?.text ?? "")}
                           </span>
                         </div>
                       ) : null}

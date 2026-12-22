@@ -1,5 +1,11 @@
 """Phase 11.5 Creator Style Blueprints & Editing Coach domain package."""
 
+from app.style_coach.engine import (
+    BlueprintSynthesisResult,
+    CoachingSynthesisResult,
+    StyleCoachEngine,
+    StyleCoachEngineConfig,
+)
 from app.style_coach.gap_analysis import (
     ALIGNMENT_DIMENSION_WEIGHTS,
     analyze_style_gaps,
@@ -52,6 +58,8 @@ __all__ = [
     "ActionCategory",
     "ActionPriority",
     "ActionStatus",
+    "BlueprintSynthesisResult",
+    "CoachingSynthesisResult",
     "GapAnalysisResult",
     "GapMetricItem",
     "GapSeverity",
@@ -59,6 +67,8 @@ __all__ = [
     "QuantitativeStyleProfile",
     "RangeSummary",
     "STANDARD_LIMITATIONS_DISCLOSURE",
+    "StyleCoachEngine",
+    "StyleCoachEngineConfig",
     "StyleCoachingLLMOutput",
     "TimeRangeMs",
     "TimestampedCoachingAction",
