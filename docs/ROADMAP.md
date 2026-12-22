@@ -15,6 +15,12 @@ Phases execute strictly in order. No phase may begin until the prior phase passe
 | **8** | Caption Generation | Multi-hook, IG caption, YT Shorts title, description, hashtags, CTA generator with style controls | Structured output, tone-variant, and token-budget tests pass |
 | **9** | Editing & Exporting | User-approved clip trims, SRT/ASS subtitle generation, 9:16 FFmpeg rendering (preparing future `VisualSegment` crop hook), export manager | Non-destructive source preservation, render timeout/cleanup, playable output tests pass |
 | **10** | SaaS Infrastructure | Authentication, user accounts, workspaces, RBAC/IDOR protection, usage quotas & rate limits | Auth/IDOR negative security tests & quota enforcement tests pass |
-| **11** | Performance Analytics | Performance tracking models, creator analytics dashboard, optional platform data imports | Aggregation query & authorization tests pass |
+| **11** | Performance Analytics — **NOT IMPLEMENTED YET** | Performance tracking models, creator analytics dashboard, optional platform data imports | Aggregation query & authorization tests pass |
 | **11.5** | Creator Style Blueprints & Editing Coach | Reference pacing/cut/dead-air/loudness/WPM blueprints, 6-dim Style Alignment Score (non-virality), timestamped editing checklist, Phase 7–9 preset handoffs | Attestation, originality, FFmpeg/WPM, cross-tenant IDOR & auto-cleanup checks pass |
-| **12** | Production Readiness | Full security audit, load/performance testing, `S3/R2` `StorageBackend`, CI/CD, monitoring & runbooks | Independent security/perf audit `PASS` |
+| **12** | Production Readiness — **NOT IMPLEMENTED YET** | Full security audit, load/performance testing, `S3/R2` `StorageBackend`, CI/CD, monitoring & runbooks | Independent security/perf audit `PASS` |
+
+## Cloud Verification Snapshot (2026-12-22)
+
+On the current HEAD, Phases 0–10 and 11.5 are present; Phases 11 and 12 are not. The Linux Docker stack (FastAPI, ARQ worker, Next.js, PostgreSQL, Redis, FFmpeg/ffprobe) built and ran. The live Alembic head is `0009_phase11_5_style_coach_tables` with one linear revision chain. Phase-by-phase evidence and suite outputs are in [CLOUD_E2E_VERIFICATION_REPORT.md](CLOUD_E2E_VERIFICATION_REPORT.md).
+
+The result is **PARTIAL**, not a blanket roadmap completion: API pytest passed 109 tests with 1 skipped; API unittest passed 69; worker pytest passed 100; worker unittest passed 84; all 107 web Vitest tests passed. Web typecheck, lint, and production build passed. The formatting check still reports 14 untouched files. Phases 5–8 used deterministic providers, Phase 11.5 used heuristic coaching, and no paid third-party provider pass is claimed. Phase 11 and 12 remain unimplemented.

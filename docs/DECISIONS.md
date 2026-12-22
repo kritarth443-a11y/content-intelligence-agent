@@ -40,3 +40,21 @@
 - **Status:** Accepted
 - **Context:** Milestone 1 needs fast, reliable topic/filter/clip intelligence without premature OpenCV complexity, while future versions will add scene detection and speaker-framed 9:16 cropping.
 - **Decision:** Defer OpenCV implementation until post-Milestone 1, and define `MediaContext` (`transcript_segments` + optional `visual_segments`) in `ARCHITECTURE.md` so a future `VisualContextExtractor` plugs in without rewriting core modules.
+
+## ADR-007: Declare FastAPI Multipart Parser Runtime Dependency
+- **Status:** Accepted
+- **Context:** Phase 9 brand-asset upload routes declare FastAPI `File` and `Form` parameters. FastAPI requires `python-multipart` at application import time to register those routes.
+- **Decision:** Declare `python-multipart` as an API runtime dependency, with a minimum version of `0.0.37` and a major-version upper bound.
+- **Consequences:** API container startup includes the multipart parser required by the existing upload contract; the dependency remains isolated to the API service.
+
+## ADR-008: Widen Alembic Version Storage for Long Revision IDs
+- **Status:** Accepted
+- **Context:** PostgreSQL's default Alembic version table stores revision IDs in `VARCHAR(32)`, while the Phase 6 revision ID exceeds that limit and prevented upgrades beyond Phase 5.
+- **Decision:** Widen `alembic_version.version_num` to `VARCHAR(128)` in the Phase 6 migration before its revision is recorded.
+- **Consequences:** Existing databases at or before Phase 5 and fresh installations can advance through the repository's descriptive revision IDs without rewriting migration history.
+
+## ADR-009: Preserve UTC-Aware Seed Timestamps in Phase 10
+- **Status:** Accepted
+- **Context:** The Phase 10 plan catalog migration seeds UTC-aware datetimes into a bulk-insert table definition that incorrectly declared timezone-naive columns, causing PostgreSQL migration failure.
+- **Decision:** Match the seed table's `created_at` and `updated_at` SQLAlchemy column types to the timezone-aware columns created by the migration.
+- **Consequences:** Seed data is inserted as UTC-aware timestamps consistent with the ORM schema and database column definitions.
