@@ -1597,3 +1597,463 @@ export async function getProjectPublishingUsage(
     { method: "GET", signal },
   );
 }
+
+// =====================================================================
+// Phase 9 — Video Editing, Subtitles, Templates, Branding & Exports
+// =====================================================================
+
+export type ApiBrandAssetType = "logo" | "intro" | "outro";
+export type ApiExportAspectRatio = "9:16" | "16:9" | "1:1";
+export type ApiExportBackgroundStyle = "crop_fill" | "fit_solid" | "fit_blur";
+export type ApiExportLogoPlacement =
+  | "none"
+  | "top_left"
+  | "top_right"
+  | "bottom_left"
+  | "bottom_right";
+export type ApiExportResolution = "720p" | "1080p" | "2160p";
+export type ApiExportOutputFormat = "mp4" | "webm" | "mov";
+export type ApiExportQualityPreset = "draft" | "standard" | "high";
+export type ApiExportJobStatus =
+  | "queued"
+  | "processing"
+  | "verifying"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "retrying";
+
+export interface ApiBrandAsset {
+  id: string;
+  workspace_id: string;
+  project_id: string | null;
+  asset_type: ApiBrandAssetType;
+  name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string;
+  width: number | null;
+  height: number | null;
+  duration_ms: number | null;
+  has_audio: boolean | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiBrandAssetListResponse {
+  total: number;
+  items: ApiBrandAsset[];
+}
+
+export interface ApiCaptionStyle {
+  font_family: string;
+  font_size: number;
+  bold: boolean;
+  uppercase: boolean;
+  primary_color: string;
+  outline_color: string;
+  back_color: string;
+  outline_width: number;
+  shadow: number;
+  alignment: "bottom" | "middle" | "top";
+  margin_v: number;
+  max_chars_per_line: number;
+  max_lines: number;
+}
+
+export interface ApiExportTemplate {
+  id: string;
+  workspace_id: string | null;
+  is_system: boolean;
+  name: string;
+  description: string;
+  aspect_ratio: ApiExportAspectRatio;
+  background_style: ApiExportBackgroundStyle;
+  background_color: string;
+  caption_style: ApiCaptionStyle;
+  logo_asset_id: string | null;
+  logo_placement: ApiExportLogoPlacement;
+  logo_opacity: number;
+  logo_scale_pct: number;
+  logo_margin_px: number;
+  intro_asset_id: string | null;
+  outro_asset_id: string | null;
+  audio_normalize: boolean;
+  audio_fade_ms: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiExportTemplateCreateRequest {
+  name: string;
+  description?: string;
+  aspect_ratio?: ApiExportAspectRatio;
+  background_style?: ApiExportBackgroundStyle;
+  background_color?: string;
+  caption_style?: Partial<ApiCaptionStyle>;
+  logo_asset_id?: string | null;
+  logo_placement?: ApiExportLogoPlacement;
+  logo_opacity?: number;
+  logo_scale_pct?: number;
+  logo_margin_px?: number;
+  intro_asset_id?: string | null;
+  outro_asset_id?: string | null;
+  audio_normalize?: boolean;
+  audio_fade_ms?: number;
+}
+
+export interface ApiExportTemplateListResponse {
+  total: number;
+  items: ApiExportTemplate[];
+}
+
+export interface ApiSubtitleCue {
+  id: string;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  speaker?: string | null;
+}
+
+export interface ApiSubtitleTrack {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  video_id: string;
+  clip_id: string;
+  clip_duration_ms: number;
+  source_transcript_id: string | null;
+  cues: ApiSubtitleCue[];
+  original_cues_available: boolean;
+  is_edited: boolean;
+  revision_number: number;
+  language: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiTrimSegment {
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface ApiTriggerExportRequest {
+  template_id?: string | null;
+  aspect_ratio?: ApiExportAspectRatio | null;
+  resolution?: ApiExportResolution;
+  output_format?: ApiExportOutputFormat;
+  quality_preset?: ApiExportQualityPreset;
+  burn_subtitles?: boolean;
+  export_srt_sidecar?: boolean;
+  background_style?: ApiExportBackgroundStyle | null;
+  background_color?: string | null;
+  caption_style?: ApiCaptionStyle | null;
+  logo_asset_id?: string | null;
+  logo_placement?: ApiExportLogoPlacement | null;
+  logo_opacity?: number | null;
+  logo_scale_pct?: number | null;
+  logo_margin_px?: number | null;
+  intro_asset_id?: string | null;
+  outro_asset_id?: string | null;
+  audio_normalize?: boolean | null;
+  audio_fade_ms?: number | null;
+  concat_segments?: ApiTrimSegment[] | null;
+}
+
+export interface ApiQualityCheck {
+  name: string;
+  status: "pass" | "warn" | "fail";
+  expected: string;
+  actual: string;
+  message: string;
+}
+
+export interface ApiExportQualityReport {
+  passed: boolean;
+  checks: ApiQualityCheck[];
+  warnings: string[];
+  failed_reasons: string[];
+}
+
+export interface ApiExportJob {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  video_id: string;
+  clip_id: string;
+  clip_title: string;
+  processing_job_id: string | null;
+  template_id: string | null;
+  subtitle_track_id: string | null;
+  status: ApiExportJobStatus;
+  current_stage: string;
+  progress_pct: number;
+  eta_seconds: number | null;
+  fps: number | null;
+  out_time_ms: number | null;
+  source_start_ms: number;
+  source_end_ms: number;
+  concat_segments: ApiTrimSegment[] | null;
+  aspect_ratio: ApiExportAspectRatio;
+  resolution: ApiExportResolution;
+  output_format: ApiExportOutputFormat;
+  quality_preset: ApiExportQualityPreset;
+  burn_subtitles: boolean;
+  export_srt_sidecar: boolean;
+  template_snapshot: Record<string, unknown>;
+  output_size_bytes: number | null;
+  output_duration_ms: number | null;
+  output_width: number | null;
+  output_height: number | null;
+  output_sha256: string | null;
+  output_codec_video: string | null;
+  output_codec_audio: string | null;
+  quality_report: ApiExportQualityReport | null;
+  warnings: string[];
+  error_code: string | null;
+  error_message: string | null;
+  download_ready: boolean;
+  srt_ready: boolean;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface ApiExportJobListResponse {
+  project_id: string | null;
+  clip_id: string | null;
+  total: number;
+  completed_count: number;
+  items: ApiExportJob[];
+}
+
+export interface ApiExportJobTriggerResponse {
+  export_job_id: string;
+  job_id: string;
+  clip_id: string;
+  status: ApiExportJobStatus;
+  message: string;
+}
+
+export async function listBrandAssets(
+  params?: { asset_type?: ApiBrandAssetType; project_id?: string },
+  signal?: AbortSignal,
+): Promise<ApiBrandAssetListResponse> {
+  const query = new URLSearchParams();
+  if (params?.asset_type) {
+    query.set("asset_type", params.asset_type);
+  }
+  if (params?.project_id) {
+    query.set("project_id", params.project_id);
+  }
+  const suffix = query.toString();
+  return requestJson<ApiBrandAssetListResponse>(
+    `/api/v1/brand-assets${suffix ? `?${suffix}` : ""}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function uploadBrandAsset(
+  params: {
+    assetType: ApiBrandAssetType;
+    name: string;
+    file: File;
+    projectId?: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<ApiBrandAsset> {
+  const form = new FormData();
+  form.append("asset_type", params.assetType);
+  form.append("name", params.name);
+  if (params.projectId) {
+    form.append("project_id", params.projectId);
+  }
+  form.append("file", params.file);
+
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/brand-assets`, {
+    method: "POST",
+    body: form,
+    signal,
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw parseErrorPayload(text, response.status);
+  }
+  return JSON.parse(text) as ApiBrandAsset;
+}
+
+export async function deleteBrandAsset(assetId: string, signal?: AbortSignal): Promise<void> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/brand-assets/${encodeURIComponent(assetId)}`,
+    { method: "DELETE", signal },
+  );
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export async function listExportTemplates(
+  signal?: AbortSignal,
+): Promise<ApiExportTemplateListResponse> {
+  return requestJson<ApiExportTemplateListResponse>("/api/v1/export-templates", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function createExportTemplate(
+  payload: ApiExportTemplateCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiExportTemplate> {
+  return requestJson<ApiExportTemplate>("/api/v1/export-templates", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function deleteExportTemplate(
+  templateId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/export-templates/${encodeURIComponent(templateId)}`,
+    { method: "DELETE", signal },
+  );
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export async function getClipSubtitles(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiSubtitleTrack> {
+  return requestJson<ApiSubtitleTrack>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/subtitles`,
+    { method: "GET", signal },
+  );
+}
+
+export async function saveClipSubtitles(
+  clipId: string,
+  cues: ApiSubtitleCue[],
+  language?: string,
+  signal?: AbortSignal,
+): Promise<ApiSubtitleTrack> {
+  return requestJson<ApiSubtitleTrack>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/subtitles`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ cues, ...(language ? { language } : {}) }),
+      signal,
+    },
+  );
+}
+
+export async function resetClipSubtitles(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiSubtitleTrack> {
+  return requestJson<ApiSubtitleTrack>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/subtitles/reset`,
+    { method: "POST", signal },
+  );
+}
+
+export function getClipSubtitleSrtUrl(clipId: string): string {
+  return `${getApiBaseUrl()}/api/v1/clips/${encodeURIComponent(clipId)}/subtitles/srt`;
+}
+
+export async function triggerClipExport(
+  clipId: string,
+  payload: ApiTriggerExportRequest,
+  signal?: AbortSignal,
+): Promise<ApiExportJobTriggerResponse> {
+  return requestJson<ApiExportJobTriggerResponse>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/exports`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function listClipExports(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiExportJobListResponse> {
+  return requestJson<ApiExportJobListResponse>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/exports`,
+    { method: "GET", signal },
+  );
+}
+
+export async function listProjectExports(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ApiExportJobListResponse> {
+  return requestJson<ApiExportJobListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/exports`,
+    { method: "GET", signal },
+  );
+}
+
+export async function getExportJob(
+  exportId: string,
+  signal?: AbortSignal,
+): Promise<ApiExportJob> {
+  return requestJson<ApiExportJob>(
+    `/api/v1/exports/${encodeURIComponent(exportId)}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function cancelExportJob(
+  exportId: string,
+  signal?: AbortSignal,
+): Promise<ApiExportJob> {
+  return requestJson<ApiExportJob>(
+    `/api/v1/exports/${encodeURIComponent(exportId)}/cancel`,
+    { method: "POST", signal },
+  );
+}
+
+export async function retryExportJob(
+  exportId: string,
+  signal?: AbortSignal,
+): Promise<ApiExportJobTriggerResponse> {
+  return requestJson<ApiExportJobTriggerResponse>(
+    `/api/v1/exports/${encodeURIComponent(exportId)}/retry`,
+    { method: "POST", signal },
+  );
+}
+
+export async function deleteExportJob(
+  exportId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/exports/${encodeURIComponent(exportId)}`,
+    { method: "DELETE", signal },
+  );
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export function getExportVideoDownloadUrl(
+  exportId: string,
+  download = false,
+): string {
+  const suffix = download ? "?download=true" : "";
+  return `${getApiBaseUrl()}/api/v1/exports/${encodeURIComponent(exportId)}/download${suffix}`;
+}
+
+export function getExportSrtDownloadUrl(exportId: string): string {
+  return `${getApiBaseUrl()}/api/v1/exports/${encodeURIComponent(exportId)}/subtitles.srt`;
+}

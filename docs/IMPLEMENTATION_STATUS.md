@@ -1,8 +1,8 @@
 # Implementation Status
 
 **Last updated:** 2026-12-22  
-**Current Phase:** Phase 8 — AI-Generated Publishing Content (Pre-Cloud Coordination Audit Complete)  
-**Overall Verdict:** **PASS (CODE & STATIC — RUNTIME PENDING)** across Phases 0–8 (see [AUDIT_REPORT_PRE_CLOUD.md](file:///C:/Users/Dell%201/.gemini/antigravity/scratch/content-intelligence-agent/docs/AUDIT_REPORT_PRE_CLOUD.md))
+**Current Phase:** Phase 9 — Video Editing & Export (Implemented; Live Container Runtime Pending)  
+**Overall Verdict:** **PASS (CODE & STATIC — RUNTIME PENDING)** across Phases 0–9 (see [AUDIT_REPORT_PRE_CLOUD.md](file:///C:/Users/Dell%201/.gemini/antigravity/scratch/content-intelligence-agent/docs/AUDIT_REPORT_PRE_CLOUD.md))
 
 ---
 
@@ -19,7 +19,7 @@
 | **6** | Content Intelligence | **IMPLEMENTED** | **PASS** (`test_phase6_*` + `test_intelligence_*` unit tests; `arq`/`pydantic_settings` skipped) | **RUNTIME PENDING** | `ContentAnalysis`/`LLMUsageRecord`, Alembic `0004`, hierarchical chunker, `LLMProvider`/`FakeLLMProvider`/Gemini/OpenAI HTTP adapters, JSON repair, evidence grounding validator, budget caps, `AnalysisView` intelligence panel |
 | **7** | Clip Intelligence | **IMPLEMENTED** | **PASS** (`test_phase7_*` + `test_clips_*` unit tests; `ClipsView` `err.statusCode` fix applied; `arq`/`pydantic_settings`/JS `DEFERRED`) | **RUNTIME PENDING** | `ClipRun`/`ClipCandidate`, Alembic `0005`, moment+fallback candidates, boundary snapper, exact-sum 7-dim rubric (`1.00`), IoU/containment dedup, standalone API routes, `ClipsView` live UI |
 | **8** | Caption Generation (Publishing) | **IMPLEMENTED** | **PASS** (`test_phase8_publishing_models` + `test_publishing_api` + `test_publishing_core` + `test_publishing_pipeline`; UI prop/`statusCode`/clip-job scoping fixes applied; `arq`/`pydantic_settings`/JS `DEFERRED`) | **RUNTIME PENDING** | `PublishingPackage`/`PublishingRevision`, Alembic `0006`, Sections 8.1–8.6 schemas, grounding/claim/anti-virality/anti-spam-hashtag validator, heuristic fallback, UTF-8 `md`/`txt`/`json` exporters, `p8-v1` delimiter prompts, `PublishingEngine`, ARQ `generate_clip_publishing` (approved clips only), standalone routes, `PublishingView` Studio + `ClipsView` handoff |
-| **9** | Editing & Exporting | NOT STARTED | — | — | Explicit copy-only disclaimer preserved in `ClipsView` & `PublishingView` |
+| **9** | Editing & Exporting | **IMPLEMENTED** | **PASS** (`test_phase9_export_models` + `test_exports_api` + `test_editing_core` + `test_editing_pipeline`; `arq`/`pydantic_settings`/JS `DEFERRED`) | **RUNTIME PENDING** | `BrandAsset`/`ExportTemplate`/`SubtitleTrack`/`ExportJob`, Alembic `0007`, hardened `shell=False` FFmpeg builder (`crop_fill`/`fit_solid`/`fit_blur`, logo overlay, intro/outro concat, `loudnorm` + `afade`), clip-relative SRT/ASS subtitle rebase + override neutralization, streaming progress + 6-check verifier, ARQ `render_video_export` (approved clips only), HTTP `200`/`206`/`416` Range downloads, Export Studio `/exports` UI + `ClipsView`/`PublishingView` handoffs |
 | **10** | SaaS Infrastructure | NOT STARTED | — | — | Auth/RBAC deferred; single-workspace dev ownership active |
 | **11** | Performance Analytics | NOT STARTED | — | — | No fabricated virality guarantees anywhere |
 | **12** | Production Readiness | NOT STARTED | — | — | — |

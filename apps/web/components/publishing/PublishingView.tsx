@@ -1297,6 +1297,25 @@ export function PublishingView({
                           Export .{fmt}
                         </Button>
                       ))}
+                      {selectedClip.review_status === "approved" ? (
+                        <ButtonLink
+                          href={`/exports?project=${encodeURIComponent(selectedProjectId)}&video=${encodeURIComponent(selectedVideoId)}&clip=${encodeURIComponent(selectedClipId)}`}
+                          variant="primary"
+                          size="sm"
+                        >
+                          Export Video
+                        </ButtonLink>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled
+                          title="Approve the clip candidate in Clips before exporting video"
+                        >
+                          Export Video
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </CardContent>

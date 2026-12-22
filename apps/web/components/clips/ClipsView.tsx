@@ -1158,23 +1158,43 @@ export function ClipsView() {
                         </Button>
                       ) : null}
                       {clip.review_status === "approved" ? (
-                        <ButtonLink
-                          href={`/clips/${encodeURIComponent(clip.id)}/publishing?project=${encodeURIComponent(clip.project_id)}&video=${encodeURIComponent(clip.video_id)}`}
-                          variant="primary"
-                          size="sm"
-                        >
-                          Open Publishing Studio
-                        </ButtonLink>
+                        <>
+                          <ButtonLink
+                            href={`/clips/${encodeURIComponent(clip.id)}/publishing?project=${encodeURIComponent(clip.project_id)}&video=${encodeURIComponent(clip.video_id)}`}
+                            variant="primary"
+                            size="sm"
+                          >
+                            Open Publishing Studio
+                          </ButtonLink>
+                          <ButtonLink
+                            href={`/exports?project=${encodeURIComponent(clip.project_id)}&video=${encodeURIComponent(clip.video_id)}&clip=${encodeURIComponent(clip.id)}`}
+                            variant="secondary"
+                            size="sm"
+                          >
+                            Export Video
+                          </ButtonLink>
+                        </>
                       ) : (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled
-                          title="Approve this clip candidate first to generate publishing copy"
-                        >
-                          Approve to Publish
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled
+                            title="Approve this clip candidate first to generate publishing copy"
+                          >
+                            Approve to Publish
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled
+                            title="Approve this clip candidate first to export video"
+                          >
+                            Approve to Export
+                          </Button>
+                        </>
                       )}
                     </div>
                   </div>

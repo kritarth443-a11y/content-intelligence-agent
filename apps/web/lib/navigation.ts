@@ -5,6 +5,7 @@ export type NavIconKey =
   | "analysis"
   | "clips"
   | "publishing"
+  | "exports"
   | "settings";
 
 export interface NavItem {
@@ -62,6 +63,13 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     label: "Publishing",
     href: "/publishing",
     description: "Hooks, titles, captions, hashtags, CTAs, and copy exports",
+    matchPrefix: true,
+  },
+  {
+    id: "exports",
+    label: "Exports",
+    href: "/exports",
+    description: "Clip editing, templates, burned subtitles, branding, and video downloads",
     matchPrefix: true,
   },
   {

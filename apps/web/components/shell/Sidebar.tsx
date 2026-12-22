@@ -83,6 +83,16 @@ function NavIcon({ icon }: { icon: NavIconKey }) {
           />
         </svg>
       );
+    case "exports":
+      return (
+        <svg {...commonProps}>
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M3.375 7.5A1.875 1.875 0 015.25 5.625h9.5A1.875 1.875 0 0116.625 7.5v9a1.875 1.875 0 01-1.875 1.875h-9.5A1.875 1.875 0 013.375 16.5v-9zM16.625 10.5l4.125-2.625v8.25l-4.125-2.625"
+          />
+        </svg>
+      );
     case "settings":
       return (
         <svg {...commonProps}>

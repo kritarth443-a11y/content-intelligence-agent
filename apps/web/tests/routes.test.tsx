@@ -4,6 +4,7 @@ import AnalysisPage from "@/app/analysis/page";
 import ClipsPage from "@/app/clips/page";
 import ClipPublishingPage from "@/app/clips/[clipId]/publishing/page";
 import DashboardPage from "@/app/dashboard/page";
+import ExportsPage from "@/app/exports/page";
 import HomePage from "@/app/page";
 import ProjectDetailPage from "@/app/projects/[projectId]/page";
 import ProjectsPage from "@/app/projects/page";
@@ -289,6 +290,22 @@ describe("Route pages", () => {
     });
     render(clipElement);
     expect(screen.getByRole("heading", { level: 1, name: "Publishing Studio" })).toBeInTheDocument();
+  });
+
+  it("renders ExportsPage wired to live Phase 9 Export Studio", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    render(<ExportsPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Video Export Studio" })).toBeInTheDocument();
+    expect(screen.getByText("Phase 9 Export Studio")).toBeInTheDocument();
+    expect(screen.getByLabelText("Approved Clip")).toBeInTheDocument();
   });
 
   it("renders SettingsPage with preferences, workspace profile, and live HealthStatusCard", async () => {
