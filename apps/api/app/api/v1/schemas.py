@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 import uuid
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.domain.ingestion import (
     AnalysisStatus,
@@ -803,4 +803,306 @@ class PublishingUsageSummaryResponse(BaseModel):
     total_estimated_cost_usd: Decimal = Decimal("0.00000000")
     by_stage: list[LLMUsageStageBreakdownResponse] = Field(default_factory=list)
     records: list[LLMUsageRecordResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: Video Editing, Templates, Subtitles, Branding & Export Schemas
+# ---------------------------------------------------------------------------
+
+from app.domain.editing_rules import validate_font_family, validate_hex_color  # noqa: E402
+from app.domain.ingestion import (  # noqa: E402
+    BrandAssetType,
+    ExportAspectRatio,
+    ExportBackgroundStyle,
+    ExportJobStatus,
+    ExportLogoPlacement,
+    ExportOutputFormat,
+    ExportQualityPreset,
+    ExportResolution,
+)
+
+
+class BrandAssetResponse(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None = None
+    asset_type: BrandAssetType
+    name: str
+    mime_type: str
+    file_size_bytes: int
+    sha256: str
+    width: int | None = None
+    height: int | None = None
+    duration_ms: int | None = None
+    has_audio: bool | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BrandAssetListResponse(BaseModel):
+    total: int = 0
+    items: list[BrandAssetResponse] = Field(default_factory=list)
+
+
+class CaptionStyleSchema(BaseModel):
+    font_family: str = Field(default="DejaVu Sans")
+    font_size: int = Field(default=52, ge=16, le=120)
+    bold: bool = True
+    uppercase: bool = False
+    primary_color: str = Field(default="#FFFFFF")
+    outline_color: str = Field(default="#000000")
+    back_color: str = Field(default="#09090B")
+    outline_width: int = Field(default=3, ge=0, le=10)
+    shadow: int = Field(default=1, ge=0, le=6)
+    alignment: Literal["bottom", "middle", "top"] = "bottom"
+    margin_v: int = Field(default=160, ge=10, le=600)
+    max_chars_per_line: int = Field(default=26, ge=12, le=80)
+    max_lines: int = Field(default=2, ge=1, le=4)
+
+    @field_validator("font_family")
+    @classmethod
+    def _validate_font(cls, value: str) -> str:
+        return validate_font_family(value)
+
+    @field_validator("primary_color", "outline_color", "back_color")
+    @classmethod
+    def _validate_hex(cls, value: str, info: object) -> str:
+        field_name = getattr(info, "field_name", "color")
+        return validate_hex_color(value, field_name=field_name)
+
+
+class ExportTemplateCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    aspect_ratio: ExportAspectRatio = ExportAspectRatio.VERTICAL_9_16
+    background_style: ExportBackgroundStyle = ExportBackgroundStyle.CROP_FILL
+    background_color: str = Field(default="#09090B")
+    caption_style: CaptionStyleSchema = Field(default_factory=CaptionStyleSchema)
+    logo_asset_id: uuid.UUID | None = None
+    logo_placement: ExportLogoPlacement = ExportLogoPlacement.NONE
+    logo_opacity: float = Field(default=0.85, ge=0.1, le=1.0)
+    logo_scale_pct: int = Field(default=14, ge=5, le=35)
+    logo_margin_px: int = Field(default=24, ge=0, le=200)
+    intro_asset_id: uuid.UUID | None = None
+    outro_asset_id: uuid.UUID | None = None
+    audio_normalize: bool = True
+    audio_fade_ms: int = Field(default=150, ge=0, le=5000)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Template name must not be blank.")
+        return cleaned
+
+    @field_validator("background_color")
+    @classmethod
+    def _validate_bg(cls, value: str) -> str:
+        return validate_hex_color(value, field_name="background_color")
+
+
+class ExportTemplateUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    aspect_ratio: ExportAspectRatio | None = None
+    background_style: ExportBackgroundStyle | None = None
+    background_color: str | None = None
+    caption_style: CaptionStyleSchema | None = None
+    logo_asset_id: uuid.UUID | None = None
+    logo_placement: ExportLogoPlacement | None = None
+    logo_opacity: float | None = Field(default=None, ge=0.1, le=1.0)
+    logo_scale_pct: int | None = Field(default=None, ge=5, le=35)
+    logo_margin_px: int | None = Field(default=None, ge=0, le=200)
+    intro_asset_id: uuid.UUID | None = None
+    outro_asset_id: uuid.UUID | None = None
+    audio_normalize: bool | None = None
+    audio_fade_ms: int | None = Field(default=None, ge=0, le=5000)
+
+    @field_validator("background_color")
+    @classmethod
+    def _validate_bg(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_hex_color(value, field_name="background_color")
+
+
+class ExportTemplateResponse(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID | None = None
+    is_system: bool
+    name: str
+    description: str
+    aspect_ratio: ExportAspectRatio
+    background_style: ExportBackgroundStyle
+    background_color: str
+    caption_style: CaptionStyleSchema
+    logo_asset_id: uuid.UUID | None = None
+    logo_placement: ExportLogoPlacement
+    logo_opacity: float
+    logo_scale_pct: int
+    logo_margin_px: int
+    intro_asset_id: uuid.UUID | None = None
+    outro_asset_id: uuid.UUID | None = None
+    audio_normalize: bool
+    audio_fade_ms: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExportTemplateListResponse(BaseModel):
+    total: int = 0
+    items: list[ExportTemplateResponse] = Field(default_factory=list)
+
+
+class SubtitleCueSchema(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    text: str = Field(min_length=1, max_length=500)
+    speaker: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode="after")
+    def _check_bounds(self) -> SubtitleCueSchema:
+        if self.end_ms <= self.start_ms:
+            raise ValueError("Subtitle cue end_ms must be strictly greater than start_ms.")
+        return self
+
+
+class UpdateSubtitleTrackRequest(BaseModel):
+    cues: list[SubtitleCueSchema]
+    language: str | None = Field(default=None, min_length=2, max_length=16)
+
+
+class SubtitleTrackResponse(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    video_id: uuid.UUID
+    clip_id: uuid.UUID
+    clip_duration_ms: int
+    source_transcript_id: uuid.UUID | None = None
+    cues: list[SubtitleCueSchema] = Field(default_factory=list)
+    original_cues_available: bool = False
+    is_edited: bool = False
+    revision_number: int = 1
+    language: str = "en"
+    created_at: datetime
+    updated_at: datetime
+
+
+class TrimSegmentSchema(BaseModel):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _check_bounds(self) -> TrimSegmentSchema:
+        if self.end_ms <= self.start_ms:
+            raise ValueError("Segment end_ms must be strictly greater than start_ms.")
+        return self
+
+
+class TriggerExportRequest(BaseModel):
+    template_id: uuid.UUID | None = None
+    aspect_ratio: ExportAspectRatio | None = None
+    resolution: ExportResolution = ExportResolution.R1080P
+    output_format: ExportOutputFormat = ExportOutputFormat.MP4
+    quality_preset: ExportQualityPreset = ExportQualityPreset.STANDARD
+    burn_subtitles: bool = True
+    export_srt_sidecar: bool = True
+    background_style: ExportBackgroundStyle | None = None
+    background_color: str | None = None
+    caption_style: CaptionStyleSchema | None = None
+    logo_asset_id: uuid.UUID | None = None
+    logo_placement: ExportLogoPlacement | None = None
+    logo_opacity: float | None = Field(default=None, ge=0.1, le=1.0)
+    logo_scale_pct: int | None = Field(default=None, ge=5, le=35)
+    logo_margin_px: int | None = Field(default=None, ge=0, le=200)
+    intro_asset_id: uuid.UUID | None = None
+    outro_asset_id: uuid.UUID | None = None
+    audio_normalize: bool | None = None
+    audio_fade_ms: int | None = Field(default=None, ge=0, le=5000)
+    concat_segments: list[TrimSegmentSchema] | None = Field(default=None, max_length=12)
+
+    @field_validator("background_color")
+    @classmethod
+    def _validate_bg(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_hex_color(value, field_name="background_color")
+
+
+class QualityCheckSchema(BaseModel):
+    name: str
+    status: Literal["pass", "warn", "fail"]
+    expected: str
+    actual: str
+    message: str
+
+
+class ExportQualityReportSchema(BaseModel):
+    passed: bool
+    checks: list[QualityCheckSchema] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    failed_reasons: list[str] = Field(default_factory=list)
+
+
+class ExportJobResponse(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    video_id: uuid.UUID
+    clip_id: uuid.UUID
+    clip_title: str = ""
+    processing_job_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    subtitle_track_id: uuid.UUID | None = None
+    status: ExportJobStatus
+    current_stage: str
+    progress_pct: int = 0
+    eta_seconds: int | None = None
+    fps: float | None = None
+    out_time_ms: int | None = None
+    source_start_ms: int
+    source_end_ms: int
+    concat_segments: list[TrimSegmentSchema] | None = None
+    aspect_ratio: ExportAspectRatio
+    resolution: ExportResolution
+    output_format: ExportOutputFormat
+    quality_preset: ExportQualityPreset
+    burn_subtitles: bool
+    export_srt_sidecar: bool
+    template_snapshot: dict[str, object] = Field(default_factory=dict)
+    output_size_bytes: int | None = None
+    output_duration_ms: int | None = None
+    output_width: int | None = None
+    output_height: int | None = None
+    output_sha256: str | None = None
+    output_codec_video: str | None = None
+    output_codec_audio: str | None = None
+    quality_report: ExportQualityReportSchema | None = None
+    warnings: list[str] = Field(default_factory=list)
+    error_code: str | None = None
+    error_message: str | None = None
+    download_ready: bool = False
+    srt_ready: bool = False
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class ExportJobListResponse(BaseModel):
+    project_id: uuid.UUID | None = None
+    clip_id: uuid.UUID | None = None
+    total: int = 0
+    completed_count: int = 0
+    items: list[ExportJobResponse] = Field(default_factory=list)
+
+
+class ExportJobTriggerResponse(BaseModel):
+    export_job_id: uuid.UUID
+    job_id: uuid.UUID
+    clip_id: uuid.UUID
+    status: ExportJobStatus
+    message: str
 

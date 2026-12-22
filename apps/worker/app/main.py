@@ -12,6 +12,7 @@ from app.jobs.discover_clips import discover_video_clips
 from app.jobs.generate_publishing import generate_clip_publishing
 from app.jobs.health_ping import ping_job
 from app.jobs.probe_metadata import probe_video_metadata
+from app.jobs.render_export import render_video_export
 from app.jobs.transcribe_audio import transcribe_video_audio
 from app.logging import configure_worker_logging
 from app.media.workspace import sweep_stale_workspaces
@@ -55,6 +56,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["max_publishing_estimated_cost_usd_per_run"] = str(
         _config.max_publishing_estimated_cost_usd_per_run
     )
+    ctx["export_ffmpeg_timeout_seconds"] = _config.export_ffmpeg_timeout_seconds
     temp_root = Path(_config.media_temp_root) if _config.media_temp_root else None
     swept = sweep_stale_workspaces(
         temp_root,
@@ -65,12 +67,17 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         max_age_seconds=_config.stale_workspace_max_age_seconds,
         prefix="cia_transcribe_",
     )
+    swept_export = sweep_stale_workspaces(
+        temp_root,
+        max_age_seconds=_config.stale_workspace_max_age_seconds,
+        prefix="cia_export_",
+    )
     logger.info(
         "ARQ worker started",
         extra={
             "extra_fields": {
                 "max_tries": _config.arq_max_tries,
-                "swept_workspaces": swept + swept_transcribe,
+                "swept_workspaces": swept + swept_transcribe + swept_export,
             }
         },
     )
@@ -93,6 +100,7 @@ class WorkerSettings:
         analyze_video_content,
         discover_video_clips,
         generate_clip_publishing,
+        render_video_export,
     ]
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries

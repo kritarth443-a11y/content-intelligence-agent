@@ -6,6 +6,13 @@ from app.editing.ffmpeg_builder import (
     escape_ffmpeg_filter_value,
     validate_workspace_filename,
 )
+from app.editing.pipeline import (
+    ExportRenderConfig,
+    ExportRenderResult,
+    QualityVerificationError,
+    execute_export_pipeline,
+    run_ffmpeg_with_progress,
+)
 from app.editing.progress import FFmpegProgressParser, RenderProgressSnapshot
 from app.editing.schemas import (
     ALLOWED_FONT_FAMILIES,
@@ -45,8 +52,11 @@ __all__ = [
     "EffectiveTemplateConfig",
     "ExportProbeDetails",
     "ExportQualityReport",
+    "ExportRenderConfig",
+    "ExportRenderResult",
     "FFmpegProgressParser",
     "QualityCheckItem",
+    "QualityVerificationError",
     "RESOLUTION_DIMENSIONS",
     "RenderPlan",
     "RenderProgressSnapshot",
@@ -56,12 +66,14 @@ __all__ = [
     "TrimSegmentSpec",
     "build_ffmpeg_export_command",
     "escape_ffmpeg_filter_value",
+    "execute_export_pipeline",
     "get_system_template",
     "hex_to_ass_color",
     "parse_export_probe_details",
     "probe_and_verify_export",
     "rebase_segments_to_cues",
     "resolve_output_dimensions",
+    "run_ffmpeg_with_progress",
     "sanitize_subtitle_cue_text",
     "serialize_cues_to_ass",
     "serialize_cues_to_srt",

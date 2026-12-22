@@ -12,6 +12,7 @@ from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.queue.arq_client import ArqJobDispatcher, RedisQueueManager
 from app.infrastructure.storage.base import StorageBackend
 from app.services.clip_service import ClipService
+from app.services.export_service import ExportService
 from app.services.health_service import HealthService
 from app.services.intelligence_service import IntelligenceService
 from app.services.project_service import ProjectService
@@ -135,6 +136,20 @@ def get_publishing_service(
     settings: Settings = Depends(get_app_settings),
 ) -> PublishingService:
     return PublishingService(
+        session=session,
+        storage=storage,
+        dispatcher=dispatcher,
+        settings=settings,
+    )
+
+
+def get_export_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    settings: Settings = Depends(get_app_settings),
+) -> ExportService:
+    return ExportService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,

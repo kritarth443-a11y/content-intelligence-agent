@@ -46,6 +46,34 @@ class StorageBackend(ABC):
     def open_read(self, key: str, chunk_size: int = 1024 * 1024) -> AsyncIterator[bytes]:
         """Yield file contents in bounded chunks."""
 
+    async def open_read_range(
+        self,
+        key: str,
+        start: int,
+        end: int,
+        chunk_size: int = 256 * 1024,
+    ) -> AsyncIterator[bytes]:
+        """Yield an inclusive byte range [start, end] in bounded chunks."""
+        if start < 0 or end < start:
+            raise ValueError(f"Invalid byte range [{start}, {end}]")
+        offset = 0
+        remaining = end - start + 1
+        async for chunk in self.open_read(key, chunk_size=chunk_size):
+            chunk_len = len(chunk)
+            chunk_end = offset + chunk_len
+            if chunk_end <= start:
+                offset = chunk_end
+                continue
+            slice_start = max(0, start - offset)
+            slice_end = min(chunk_len, slice_start + remaining)
+            piece = chunk[slice_start:slice_end]
+            if piece:
+                yield piece
+                remaining -= len(piece)
+            offset = chunk_end
+            if remaining <= 0:
+                break
+
     @abstractmethod
     async def exists(self, key: str) -> bool:
         """Return True if the object exists."""

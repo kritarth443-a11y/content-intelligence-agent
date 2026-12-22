@@ -21,6 +21,7 @@ from app.domain.jobs import (
     JobState,
     PingJobPayload,
     ProbeMetadataJobPayload,
+    RenderExportJobPayload,
     TranscribeAudioJobPayload,
 )
 
@@ -184,6 +185,24 @@ class ArqJobDispatcher(JobDispatcher):
         return DispatchedJob(
             job_id=resolved_id,
             job_name="generate_clip_publishing",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_render_export(
+        self, payload: RenderExportJobPayload
+    ) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(payload.job_id)
+        job = await pool.enqueue_job(
+            "render_video_export",
+            payload.model_dump(mode="json"),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="render_video_export",
             state=JobState.PENDING,
             enqueued_at=datetime.now(timezone.utc),
         )

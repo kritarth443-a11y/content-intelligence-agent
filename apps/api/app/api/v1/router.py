@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1.clips import router as clips_router
+from app.api.v1.exports import router as exports_router
 from app.api.v1.health import router as health_router
 from app.api.v1.intelligence import router as intelligence_router
 from app.api.v1.jobs import router as jobs_router
@@ -21,4 +22,5 @@ api_v1_router.include_router(transcripts_router)
 api_v1_router.include_router(intelligence_router)
 api_v1_router.include_router(clips_router)
 api_v1_router.include_router(publishing_router)
+api_v1_router.include_router(exports_router)
 api_v1_router.include_router(jobs_router)

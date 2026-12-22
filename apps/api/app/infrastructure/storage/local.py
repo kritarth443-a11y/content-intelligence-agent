@@ -82,6 +82,30 @@ class LocalStorageBackend(StorageBackend):
                     break
                 yield data
 
+    async def open_read_range(
+        self,
+        key: str,
+        start: int,
+        end: int,
+        chunk_size: int = 256 * 1024,
+    ) -> AsyncIterator[bytes]:
+        if start < 0 or end < start:
+            raise ValueError(f"Invalid byte range [{start}, {end}]")
+        path = self.resolve_key_path(key)
+        if not path.is_file():
+            raise StorageNotFoundError(f"Object not found for key: {key}")
+
+        remaining = end - start + 1
+        with path.open("rb") as handle:
+            await asyncio.to_thread(handle.seek, start)
+            while remaining > 0:
+                to_read = min(chunk_size, remaining)
+                data = await asyncio.to_thread(handle.read, to_read)
+                if not data:
+                    break
+                remaining -= len(data)
+                yield data
+
     async def exists(self, key: str) -> bool:
         path = self.resolve_key_path(key)
         return path.is_file()

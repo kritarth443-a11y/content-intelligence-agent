@@ -94,6 +94,17 @@ class GeneratePublishingJobPayload(BaseModel):
     use_heuristic_fallback: bool = False
 
 
+class RenderExportJobPayload(BaseModel):
+    """Contract passed to ARQ render_video_export job (Phase 9)."""
+
+    job_id: uuid.UUID
+    export_job_id: uuid.UUID
+    clip_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    workspace_id: uuid.UUID
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -136,4 +147,10 @@ class JobDispatcher(Protocol):
         self, payload: GeneratePublishingJobPayload
     ) -> DispatchedJob:
         """Enqueue a Phase 8 clip publishing content generation job."""
+        ...
+
+    async def enqueue_render_export(
+        self, payload: RenderExportJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 9 non-destructive video export render job."""
         ...
