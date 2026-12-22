@@ -10,7 +10,9 @@ from app.config import get_worker_config
 from app.jobs.analyze_content import analyze_video_content
 from app.jobs.cleanup_workspace_storage import cleanup_deleted_workspace_storage
 from app.jobs.discover_clips import discover_video_clips
+from app.jobs.extract_style_blueprint import extract_style_blueprint
 from app.jobs.generate_publishing import generate_clip_publishing
+from app.jobs.generate_style_coaching import generate_style_coaching_report
 from app.jobs.health_ping import ping_job
 from app.jobs.probe_metadata import probe_video_metadata
 from app.jobs.render_export import render_video_export
@@ -57,6 +59,12 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["max_publishing_estimated_cost_usd_per_run"] = str(
         _config.max_publishing_estimated_cost_usd_per_run
     )
+    ctx["style_prompt_version"] = _config.style_prompt_version
+    ctx["max_style_llm_calls_per_run"] = _config.max_style_llm_calls_per_run
+    ctx["max_style_estimated_cost_usd_per_run"] = str(
+        _config.max_style_estimated_cost_usd_per_run
+    )
+    ctx["style_reference_max_duration_seconds"] = _config.style_reference_max_duration_seconds
     ctx["export_ffmpeg_timeout_seconds"] = _config.export_ffmpeg_timeout_seconds
     temp_root = Path(_config.media_temp_root) if _config.media_temp_root else None
     swept = sweep_stale_workspaces(
@@ -102,6 +110,8 @@ class WorkerSettings:
         discover_video_clips,
         generate_clip_publishing,
         render_video_export,
+        extract_style_blueprint,
+        generate_style_coaching_report,
         cleanup_deleted_workspace_storage,
     ]
     redis_settings = _config.to_redis_settings()

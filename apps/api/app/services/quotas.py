@@ -339,13 +339,55 @@ class QuotaService:
                 {"wid": workspace_id},
             )
         ).first()
-        current_bytes = int(row[0] or 0) if row is not None else 0
+        video_bytes = int(row[0] or 0) if row is not None else 0
+        ref_row = (
+            await self._session.execute(
+                text(
+                    "SELECT COALESCE(SUM(file_size_bytes), 0) "
+                    "FROM style_reference_videos "
+                    "WHERE workspace_id = :wid AND is_source_deleted = false"
+                ),
+                {"wid": workspace_id},
+            )
+        ).first()
+        ref_bytes = int(ref_row[0] or 0) if ref_row is not None else 0
+        current_bytes = video_bytes + ref_bytes
         evaluate_integer_quota(
             metric="storage_bytes",
             used=current_bytes,
             delta=max(0, additional_bytes),
             limit=limits.max_storage_bytes,
             plan_code=limits.code,
+            period_key=pk,
+        )
+
+    async def reserve_storage_bytes(
+        self, workspace_id: uuid.UUID, delta_bytes: int, period_key: str | None = None
+    ) -> int:
+        if delta_bytes <= 0:
+            return 0
+        limits = await self.get_plan_limits(workspace_id)
+        pk = period_key or current_period_key()
+        return await self._atomic_increment_counter(
+            workspace_id=workspace_id,
+            column_name="storage_bytes_used",
+            delta=delta_bytes,
+            limit=limits.max_storage_bytes,
+            metric="storage_bytes",
+            plan_code=limits.code,
+            period_key=pk,
+        )
+
+    async def release_storage_bytes(
+        self, workspace_id: uuid.UUID, delta_bytes: int, period_key: str | None = None
+    ) -> None:
+        if delta_bytes <= 0:
+            return
+        pk = period_key or current_period_key()
+        await self._decrement_counter_floor_zero(
+            workspace_id=workspace_id,
+            column_name="storage_bytes_used",
+            delta=delta_bytes,
             period_key=pk,
         )
 

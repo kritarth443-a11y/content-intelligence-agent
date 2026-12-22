@@ -26,6 +26,7 @@ from app.services.health_service import HealthService
 from app.services.intelligence_service import IntelligenceService
 from app.services.project_service import ProjectService
 from app.services.publishing_service import PublishingService
+from app.services.style_coach_service import StyleCoachService
 from app.services.transcript_service import TranscriptService
 from app.services.upload_service import UploadService
 from app.services.video_service import VideoService
@@ -188,6 +189,22 @@ def get_export_service(
     tenant: TenantContext = Depends(get_current_tenant),
 ) -> ExportService:
     return ExportService(
+        session=session,
+        storage=storage,
+        dispatcher=dispatcher,
+        settings=settings,
+        tenant=tenant,
+    )
+
+
+def get_style_coach_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
+) -> StyleCoachService:
+    return StyleCoachService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,

@@ -17,7 +17,9 @@ from app.domain.jobs import (
     CleanupWorkspaceStorageJobPayload,
     DiscoverClipsJobPayload,
     DispatchedJob,
+    ExtractStyleBlueprintJobPayload,
     GeneratePublishingJobPayload,
+    GenerateStyleCoachingJobPayload,
     JobDispatcher,
     JobState,
     PingJobPayload,
@@ -222,6 +224,42 @@ class ArqJobDispatcher(JobDispatcher):
         return DispatchedJob(
             job_id=resolved_id,
             job_name="cleanup_deleted_workspace_storage",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_extract_style_blueprint(
+        self, payload: ExtractStyleBlueprintJobPayload
+    ) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(payload.blueprint_id)
+        job = await pool.enqueue_job(
+            "extract_style_blueprint",
+            payload.model_dump(mode="json"),
+            _job_id=f"style-bp-{job_id}",
+        )
+        resolved_id = job.job_id if job is not None else f"style-bp-{job_id}"
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="extract_style_blueprint",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_generate_style_coaching(
+        self, payload: GenerateStyleCoachingJobPayload
+    ) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(payload.job_id)
+        job = await pool.enqueue_job(
+            "generate_style_coaching_report",
+            payload.model_dump(mode="json"),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="generate_style_coaching_report",
             state=JobState.PENDING,
             enqueued_at=datetime.now(timezone.utc),
         )

@@ -115,6 +115,27 @@ class CleanupWorkspaceStorageJobPayload(BaseModel):
     actor_user_id: uuid.UUID | None = None
 
 
+class ExtractStyleBlueprintJobPayload(BaseModel):
+    """Contract passed to ARQ extract_style_blueprint job (Phase 11.5)."""
+
+    blueprint_id: uuid.UUID
+    workspace_id: uuid.UUID
+    use_heuristic_fallback: bool = False
+
+
+class GenerateStyleCoachingJobPayload(BaseModel):
+    """Contract passed to ARQ generate_style_coaching_report job (Phase 11.5)."""
+
+    job_id: uuid.UUID
+    report_id: uuid.UUID
+    project_id: uuid.UUID
+    video_id: uuid.UUID
+    transcript_id: uuid.UUID
+    blueprint_id: uuid.UUID
+    workspace_id: uuid.UUID
+    use_heuristic_fallback: bool = False
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -169,4 +190,16 @@ class JobDispatcher(Protocol):
         self, payload: CleanupWorkspaceStorageJobPayload
     ) -> DispatchedJob:
         """Enqueue an idempotent Phase 10 cleanup job for deleted workspace storage."""
+        ...
+
+    async def enqueue_extract_style_blueprint(
+        self, payload: ExtractStyleBlueprintJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 11.5 reference-video style blueprint extraction job."""
+        ...
+
+    async def enqueue_generate_style_coaching(
+        self, payload: GenerateStyleCoachingJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 11.5 per-video gap-analysis coaching job."""
         ...

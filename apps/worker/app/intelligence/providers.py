@@ -55,6 +55,9 @@ class LLMUsageTelemetry:
         "publishing_full",
         "publishing_section",
         "publishing_repair",
+        "style_blueprint",
+        "style_coaching",
+        "style_repair",
     ]
     input_tokens: int
     output_tokens: int
@@ -207,6 +210,9 @@ class LLMRequest:
         "publishing_full",
         "publishing_section",
         "publishing_repair",
+        "style_blueprint",
+        "style_coaching",
+        "style_repair",
     ] = "single_pass"
     timeout_seconds: float = 60.0
     temperature: float = 0.1
@@ -590,6 +596,7 @@ async def generate_structured_with_repair(
         "repair",
         "clip_repair",
         "publishing_repair",
+        "style_repair",
     ] = "repair",
 ) -> tuple[SchemaT, list[LLMUsageTelemetry]]:
     """Invoke LLMProvider, validate strict Pydantic schema, and repair invalid JSON up to limit."""

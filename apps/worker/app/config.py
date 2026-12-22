@@ -61,6 +61,10 @@ class WorkerConfig(BaseSettings):
     publishing_prompt_version: str = Field(default="p8-v1", min_length=1, max_length=32)
     max_publishing_llm_calls_per_run: int = Field(default=6, ge=1, le=50)
     max_publishing_estimated_cost_usd_per_run: float = Field(default=0.25, gt=0.0, le=50.0)
+    style_prompt_version: str = Field(default="p11.5-v1", min_length=1, max_length=32)
+    max_style_llm_calls_per_run: int = Field(default=4, ge=1, le=20)
+    max_style_estimated_cost_usd_per_run: float = Field(default=0.35, gt=0.0, le=50.0)
+    style_reference_max_duration_seconds: int = Field(default=300, ge=10, le=1800)
     export_ffmpeg_timeout_seconds: float = Field(default=600.0, gt=5.0, le=3600.0)
 
     @field_validator("database_url")

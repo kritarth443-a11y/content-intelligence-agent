@@ -131,3 +131,16 @@ def generate_export_srt_storage_key(workspace_id: uuid.UUID, export_job_id: uuid
         f"workspaces/{workspace_id}/exports/{export_job_id}/subtitles.srt",
         allowed_extensions=ALLOWED_STORAGE_EXTENSIONS,
     )
+
+
+def generate_style_reference_storage_key(
+    workspace_id: uuid.UUID,
+    blueprint_id: uuid.UUID,
+    reference_id: uuid.UUID,
+    extension: str,
+) -> str:
+    ext = normalize_video_extension(extension)
+    return validate_storage_key(
+        f"workspaces/{workspace_id}/style-references/{blueprint_id}/{reference_id}{ext}",
+        allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
+    )
