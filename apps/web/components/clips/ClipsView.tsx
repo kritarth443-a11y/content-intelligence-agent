@@ -225,7 +225,7 @@ export function ClipsView() {
       setIsLoadingWorkspace(true);
       setWorkspaceError(null);
       try {
-        const res = await listProjects(controller.signal);
+        const res = await listProjects(undefined, controller.signal);
         if (!mounted) {
           return;
         }
@@ -404,8 +404,8 @@ export function ClipsView() {
   }, [selectedVideoId, isRunActive, loadClipState]);
 
   const maxDurationMs = useMemo(() => {
-    if (selectedVideo?.duration_ms && selectedVideo.duration_ms > 0) {
-      return selectedVideo.duration_ms;
+    if (selectedVideo?.metadata.duration_ms && selectedVideo.metadata.duration_ms > 0) {
+      return selectedVideo.metadata.duration_ms;
     }
     const items = clipList?.items ?? [];
     const maxClipEnd = items.reduce((acc, clip) => Math.max(acc, clip.end_ms), 0);
@@ -682,7 +682,7 @@ export function ClipsView() {
             ) : (
               videos.map((video) => (
                 <option key={video.id} value={video.id}>
-                  {video.filename}
+                  {video.original_filename}
                 </option>
               ))
             )}

@@ -86,6 +86,9 @@ function validateSubtitleCueList(
   let prevEnd = 0;
   for (let i = 0; i < cues.length; i += 1) {
     const cue = cues[i];
+    if (!cue) {
+      continue;
+    }
     if (!cue.text.trim()) {
       return `Cue #${i + 1} cannot have empty text.`;
     }
@@ -259,7 +262,7 @@ export function ExportStudioView({
     setWorkspaceError(null);
 
     Promise.all([
-      listProjects(controller.signal),
+      listProjects(undefined, controller.signal),
       listExportTemplates(controller.signal).catch(() => ({ total: 0, items: [] })),
       listBrandAssets(undefined, controller.signal).catch(() => ({ total: 0, items: [] })),
     ])

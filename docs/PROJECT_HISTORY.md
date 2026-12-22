@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-22** | **CI Fix #2:** Added setuptools>=69.0 to backend-api and worker install steps in ci.yml; fixed ExportStudioView cue guard & listProjects arg order, ClipsView listProjects/original_filename/metadata.duration_ms.
 - **2026-12-22** | **CI Fix:** Fixed ops_service DependencyState.UP check, replaced uninstalled @testing-library/user-event with fireEvent in phase12 test, fixed 28 Notification description->message and 4 Button isLoading->loading prop mismatches across 15 TSX files, and added apps/web/public/.gitkeep for web.prod.Dockerfile.
 - **2026-12-22** | `de7c923` | **Phase 12 Launch Hardening Complete (Code/Static):** Added `CostManagementPanel`, `OpsHealthPanel`, `FeedbackDialog`, `.env.prod.example` tracking exception, `DEPLOYMENT_RUNBOOK.md`, `DISASTER_RECOVERY_RUNBOOK.md`, and `LAUNCH_CHECKLIST.md` (`[ ]` unchecked for cloud gates); verified `42/42` API + `56/59` Worker offline unit tests & full static audit.
 - **2026-12-22** | **Automation Setup:** Created `docs/PROJECT_HISTORY.md`, added `scripts/update_project_history.py` + `.githooks/post-commit`, updated `AGENTS.md`, `phase-execution`, `verification-audit`, and CI to auto-record all future features, fixes, and migrations here.
