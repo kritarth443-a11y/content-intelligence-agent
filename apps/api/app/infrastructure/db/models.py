@@ -28,6 +28,11 @@ from app.domain.ingestion import (
     ClipRunStatus,
     ClipSourceType,
     PipelineJobStatus,
+    PublishingApprovalStatus,
+    PublishingChangeType,
+    PublishingStatus,
+    PublishingTone,
+    PublishingVideoPurpose,
     TranscriptStatus,
     VideoAssetKind,
     VideoStatus,
@@ -461,7 +466,7 @@ class LLMUsageRecord(Base):
     __tablename__ = "llm_usage_records"
     __table_args__ = (
         CheckConstraint(
-            "stage IN ('map', 'reduce', 'repair', 'single_pass', 'clip_scoring', 'clip_repair')",
+            "stage IN ('map', 'reduce', 'repair', 'single_pass', 'clip_scoring', 'clip_repair', 'publishing_full', 'publishing_section', 'publishing_repair')",
             name="llm_usage_stage_valid",
         ),
         CheckConstraint("input_tokens >= 0", name="llm_usage_input_tokens_non_negative"),
@@ -472,6 +477,7 @@ class LLMUsageRecord(Base):
         Index("ix_llm_usage_records_workspace_id", "workspace_id"),
         Index("ix_llm_usage_records_analysis_id", "analysis_id"),
         Index("ix_llm_usage_records_clip_run_id", "clip_run_id"),
+        Index("ix_llm_usage_records_publishing_package_id", "publishing_package_id"),
         Index("ix_llm_usage_records_job_id", "job_id"),
     )
 
@@ -484,6 +490,9 @@ class LLMUsageRecord(Base):
     )
     clip_run_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("clip_runs.id", ondelete="CASCADE"), nullable=True
+    )
+    publishing_package_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("publishing_packages.id", ondelete="CASCADE"), nullable=True
     )
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
@@ -505,6 +514,9 @@ class LLMUsageRecord(Base):
 
     analysis: Mapped[ContentAnalysis | None] = relationship(back_populates="usage_records")
     clip_run: Mapped[ClipRun | None] = relationship(back_populates="usage_records")
+    publishing_package: Mapped[PublishingPackage | None] = relationship(
+        back_populates="usage_records"
+    )
 
 
 class ClipRun(Base):
@@ -670,4 +682,154 @@ class ClipCandidate(Base):
     )
 
     clip_run: Mapped[ClipRun] = relationship(back_populates="candidates")
+    publishing_packages: Mapped[list[PublishingPackage]] = relationship(
+        back_populates="clip", cascade="all, delete-orphan"
+    )
+
+
+class PublishingPackage(Base):
+    """Phase 8 AI-generated and creator-editable publishing package for an approved clip."""
+
+    __tablename__ = "publishing_packages"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'processing', 'completed', 'failed', 'cancelled', 'retrying')",
+            name="publishing_packages_status_valid",
+        ),
+        CheckConstraint(
+            f"approval_status IN ('{PublishingApprovalStatus.DRAFT.value}', "
+            f"'{PublishingApprovalStatus.APPROVED.value}', "
+            f"'{PublishingApprovalStatus.NEEDS_REVISION.value}')",
+            name="publishing_packages_approval_status_valid",
+        ),
+        CheckConstraint(
+            "video_purpose IN ('educational', 'commentary', 'storytelling', 'product_demo', "
+            "'podcast_interview', 'tutorial', 'news_analysis', 'general')",
+            name="publishing_packages_video_purpose_valid",
+        ),
+        CheckConstraint(
+            "tone IN ('neutral', 'informative', 'conversational', 'direct')",
+            name="publishing_packages_tone_valid",
+        ),
+        CheckConstraint(
+            "revision_number >= 1",
+            name="publishing_packages_revision_positive",
+        ),
+        Index("ix_publishing_packages_workspace_id", "workspace_id"),
+        Index("ix_publishing_packages_project_id", "project_id"),
+        Index("ix_publishing_packages_video_id", "video_id"),
+        Index("ix_publishing_packages_clip_id", "clip_id"),
+        Index("ix_publishing_packages_approval_status", "approval_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    transcript_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="CASCADE"), nullable=False
+    )
+    clip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clip_candidates.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("content_analyses.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default=PublishingStatus.QUEUED.value, nullable=False
+    )
+    approval_status: Mapped[str] = mapped_column(
+        String(32), default=PublishingApprovalStatus.DRAFT.value, nullable=False
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    warnings_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    video_purpose: Mapped[str] = mapped_column(
+        String(32), default=PublishingVideoPurpose.EDUCATIONAL.value, nullable=False
+    )
+    target_platforms: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    tone: Mapped[str] = mapped_column(
+        String(32), default=PublishingTone.INFORMATIVE.value, nullable=False
+    )
+    audience: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    provider: Mapped[str] = mapped_column(String(64), default="fake", nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="fake-publishing-v1", nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), default="p8-v1", nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    revision_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    hooks: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    titles: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    captions: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    description: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    hashtags: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    ctas: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    ai_baseline_snapshot: Mapped[dict[str, object]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    user_edited_sections: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    validation_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    is_edited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    clip: Mapped[ClipCandidate] = relationship(back_populates="publishing_packages")
+    revisions: Mapped[list[PublishingRevision]] = relationship(
+        back_populates="publishing_package", cascade="all, delete-orphan"
+    )
+    usage_records: Mapped[list[LLMUsageRecord]] = relationship(
+        back_populates="publishing_package", cascade="all, delete-orphan"
+    )
+
+
+class PublishingRevision(Base):
+    """Immutable revision snapshot supporting full reversible editing history."""
+
+    __tablename__ = "publishing_revisions"
+    __table_args__ = (
+        CheckConstraint(
+            f"change_type IN ('{PublishingChangeType.AI_GENERATED.value}', "
+            f"'{PublishingChangeType.AI_REGENERATED_SECTION.value}', "
+            f"'{PublishingChangeType.USER_SAVED.value}', "
+            f"'{PublishingChangeType.APPROVED.value}', "
+            f"'{PublishingChangeType.REVERTED.value}')",
+            name="publishing_revisions_change_type_valid",
+        ),
+        CheckConstraint("revision_number >= 1", name="publishing_revisions_number_positive"),
+        Index(
+            "ix_publishing_revisions_package_revision",
+            "publishing_package_id",
+            "revision_number",
+        ),
+        Index("ix_publishing_revisions_workspace_id", "workspace_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    publishing_package_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("publishing_packages.id", ondelete="CASCADE"), nullable=False
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    change_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    changed_sections: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    snapshot: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    publishing_package: Mapped[PublishingPackage] = relationship(back_populates="revisions")
+
 
