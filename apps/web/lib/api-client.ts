@@ -19,21 +19,11 @@ export interface ReadinessReport {
 }
 
 export type BackendPipelineJobStatus =
-  | "uploaded"
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "retrying";
+  "uploaded" | "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying";
+export type ApiJobStatus = BackendPipelineJobStatus;
 
 export type BackendVideoStatus =
-  | "uploaded"
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "uploaded" | "queued" | "processing" | "completed" | "failed" | "cancelled";
 
 export type BackendVideoAssetKind = "source" | "audio" | "thumbnail" | "export";
 
@@ -171,11 +161,7 @@ export interface ApiProcessingJob {
 }
 
 export type BackendTranscriptStatus =
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "queued" | "processing" | "completed" | "failed" | "cancelled";
 
 export type TranscriptExportFormat = "srt" | "txt" | "json";
 
@@ -357,9 +343,10 @@ function buildAuthHeaders(method: string, extraHeaders?: HeadersInit): Record<st
 }
 
 async function apiFetch(pathOrUrl: string, init?: RequestInit): Promise<Response> {
-  const url = pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")
-    ? pathOrUrl
-    : `${getApiBaseUrl()}${pathOrUrl}`;
+  const url =
+    pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")
+      ? pathOrUrl
+      : `${getApiBaseUrl()}${pathOrUrl}`;
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = buildAuthHeaders(method, init?.headers);
   return fetch(url, {
@@ -433,10 +420,10 @@ export async function listProjects(
     query.set("offset", String(params.offset));
   }
   const suffix = query.toString();
-  return requestJson<ApiProjectListResponse>(
-    `/api/v1/projects${suffix ? `?${suffix}` : ""}`,
-    { method: "GET", signal },
-  );
+  return requestJson<ApiProjectListResponse>(`/api/v1/projects${suffix ? `?${suffix}` : ""}`, {
+    method: "GET",
+    signal,
+  });
 }
 
 export async function createProject(
@@ -633,20 +620,14 @@ export async function getJob(jobId: string, signal?: AbortSignal): Promise<ApiPr
   });
 }
 
-export async function listJobEvents(
-  jobId: string,
-  signal?: AbortSignal,
-): Promise<ApiJobEvent[]> {
+export async function listJobEvents(jobId: string, signal?: AbortSignal): Promise<ApiJobEvent[]> {
   return requestJson<ApiJobEvent[]>(`/api/v1/jobs/${encodeURIComponent(jobId)}/events`, {
     method: "GET",
     signal,
   });
 }
 
-export async function retryJob(
-  jobId: string,
-  signal?: AbortSignal,
-): Promise<ApiProcessingJob> {
+export async function retryJob(jobId: string, signal?: AbortSignal): Promise<ApiProcessingJob> {
   return requestJson<ApiProcessingJob>(`/api/v1/jobs/${encodeURIComponent(jobId)}/retry`, {
     method: "POST",
     signal,
@@ -702,10 +683,7 @@ export async function getVideoTranscript(
   );
 }
 
-export function buildTranscriptExportUrl(
-  videoId: string,
-  format: TranscriptExportFormat,
-): string {
+export function buildTranscriptExportUrl(videoId: string, format: TranscriptExportFormat): string {
   return `${getApiBaseUrl()}/api/v1/videos/${encodeURIComponent(videoId)}/transcript/export?format=${encodeURIComponent(format)}`;
 }
 
@@ -732,12 +710,7 @@ export async function downloadTranscriptExport(
 }
 
 export type BackendAnalysisStatus =
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "retrying";
+  "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying";
 
 export type ReviewDecisionStatus = "pending" | "approved" | "dismissed";
 
@@ -958,17 +931,9 @@ export async function getAnalysisUsage(
 }
 
 export type ApiClipRunStatus =
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "retrying";
+  "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying";
 
-export type ApiClipSourceType =
-  | "analysis_moment"
-  | "topic_segment"
-  | "transcript_fallback";
+export type ApiClipSourceType = "analysis_moment" | "topic_segment" | "transcript_fallback";
 
 export type ApiClipReviewStatus = "pending" | "approved" | "rejected";
 
@@ -1221,12 +1186,7 @@ export async function getClipUsageSummary(
 // =====================================================================
 
 export type ApiPublishingPlatform =
-  | "youtube_shorts"
-  | "instagram_reels"
-  | "tiktok"
-  | "linkedin"
-  | "youtube_long"
-  | "x_twitter";
+  "youtube_shorts" | "instagram_reels" | "tiktok" | "linkedin" | "youtube_long" | "x_twitter";
 
 export type ApiPublishingVideoPurpose =
   | "educational"
@@ -1241,34 +1201,18 @@ export type ApiPublishingVideoPurpose =
 export type ApiPublishingTone = "neutral" | "informative" | "conversational" | "direct";
 
 export type ApiPublishingStatus =
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "retrying";
+  "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying";
 
 export type ApiPublishingApprovalStatus = "draft" | "approved" | "needs_revision";
 
 export type ApiPublishingSectionKey =
-  | "hooks"
-  | "titles"
-  | "captions"
-  | "description"
-  | "hashtags"
-  | "ctas";
+  "hooks" | "titles" | "captions" | "description" | "hashtags" | "ctas";
 
 export type ApiPublishingExportFormat = "md" | "txt" | "json";
 
 export interface ApiHookOption {
   id: string;
-  style:
-    | "question"
-    | "contrarian"
-    | "curiosity_gap"
-    | "bold_claim"
-    | "direct_value"
-    | "story_open";
+  style: "question" | "contrarian" | "curiosity_gap" | "bold_claim" | "direct_value" | "story_open";
   text: string;
   grounded_segment_ids: string[];
   rationale: string;
@@ -1453,12 +1397,7 @@ export interface ApiPublishingRevision {
   id: string;
   publishing_package_id: string;
   revision_number: number;
-  change_type:
-    | "ai_generated"
-    | "ai_regenerated_section"
-    | "user_saved"
-    | "approved"
-    | "reverted";
+  change_type: "ai_generated" | "ai_regenerated_section" | "user_saved" | "approved" | "reverted";
   changed_sections: string[];
   snapshot: Record<string, unknown>;
   note: string | null;
@@ -1490,10 +1429,7 @@ export interface ApiPublishingExportFile {
   filename: string;
 }
 
-function extractDownloadFilename(
-  disposition: string | null,
-  fallback: string,
-): string {
+function extractDownloadFilename(disposition: string | null, fallback: string): string {
   if (!disposition) {
     return fallback;
   }
@@ -1702,22 +1638,12 @@ export type ApiBrandAssetType = "logo" | "intro" | "outro";
 export type ApiExportAspectRatio = "9:16" | "16:9" | "1:1";
 export type ApiExportBackgroundStyle = "crop_fill" | "fit_solid" | "fit_blur";
 export type ApiExportLogoPlacement =
-  | "none"
-  | "top_left"
-  | "top_right"
-  | "bottom_left"
-  | "bottom_right";
+  "none" | "top_left" | "top_right" | "bottom_left" | "bottom_right";
 export type ApiExportResolution = "720p" | "1080p" | "2160p";
 export type ApiExportOutputFormat = "mp4" | "webm" | "mov";
 export type ApiExportQualityPreset = "draft" | "standard" | "high";
 export type ApiExportJobStatus =
-  | "queued"
-  | "processing"
-  | "verifying"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "retrying";
+  "queued" | "processing" | "verifying" | "completed" | "failed" | "cancelled" | "retrying";
 
 export interface ApiBrandAsset {
   id: string;
@@ -2027,10 +1953,10 @@ export async function getClipSubtitles(
   clipId: string,
   signal?: AbortSignal,
 ): Promise<ApiSubtitleTrack> {
-  return requestJson<ApiSubtitleTrack>(
-    `/api/v1/clips/${encodeURIComponent(clipId)}/subtitles`,
-    { method: "GET", signal },
-  );
+  return requestJson<ApiSubtitleTrack>(`/api/v1/clips/${encodeURIComponent(clipId)}/subtitles`, {
+    method: "GET",
+    signal,
+  });
 }
 
 export async function saveClipSubtitles(
@@ -2039,14 +1965,11 @@ export async function saveClipSubtitles(
   language?: string,
   signal?: AbortSignal,
 ): Promise<ApiSubtitleTrack> {
-  return requestJson<ApiSubtitleTrack>(
-    `/api/v1/clips/${encodeURIComponent(clipId)}/subtitles`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({ cues, ...(language ? { language } : {}) }),
-      signal,
-    },
-  );
+  return requestJson<ApiSubtitleTrack>(`/api/v1/clips/${encodeURIComponent(clipId)}/subtitles`, {
+    method: "PATCH",
+    body: JSON.stringify({ cues, ...(language ? { language } : {}) }),
+    signal,
+  });
 }
 
 export async function resetClipSubtitles(
@@ -2098,24 +2021,21 @@ export async function listProjectExports(
   );
 }
 
-export async function getExportJob(
-  exportId: string,
-  signal?: AbortSignal,
-): Promise<ApiExportJob> {
-  return requestJson<ApiExportJob>(
-    `/api/v1/exports/${encodeURIComponent(exportId)}`,
-    { method: "GET", signal },
-  );
+export async function getExportJob(exportId: string, signal?: AbortSignal): Promise<ApiExportJob> {
+  return requestJson<ApiExportJob>(`/api/v1/exports/${encodeURIComponent(exportId)}`, {
+    method: "GET",
+    signal,
+  });
 }
 
 export async function cancelExportJob(
   exportId: string,
   signal?: AbortSignal,
 ): Promise<ApiExportJob> {
-  return requestJson<ApiExportJob>(
-    `/api/v1/exports/${encodeURIComponent(exportId)}/cancel`,
-    { method: "POST", signal },
-  );
+  return requestJson<ApiExportJob>(`/api/v1/exports/${encodeURIComponent(exportId)}/cancel`, {
+    method: "POST",
+    signal,
+  });
 }
 
 export async function retryExportJob(
@@ -2128,10 +2048,7 @@ export async function retryExportJob(
   );
 }
 
-export async function deleteExportJob(
-  exportId: string,
-  signal?: AbortSignal,
-): Promise<void> {
+export async function deleteExportJob(exportId: string, signal?: AbortSignal): Promise<void> {
   const response = await apiFetch(`/api/v1/exports/${encodeURIComponent(exportId)}`, {
     method: "DELETE",
     signal,
@@ -2142,10 +2059,7 @@ export async function deleteExportJob(
   }
 }
 
-export function getExportVideoDownloadUrl(
-  exportId: string,
-  download = false,
-): string {
+export function getExportVideoDownloadUrl(exportId: string, download = false): string {
   const suffix = download ? "?download=true" : "";
   return `${getApiBaseUrl()}/api/v1/exports/${encodeURIComponent(exportId)}/download${suffix}`;
 }
@@ -2509,14 +2423,11 @@ export async function updateWorkspace(
   name: string,
   signal?: AbortSignal,
 ): Promise<ApiWorkspaceSummary> {
-  return requestJson<ApiWorkspaceSummary>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({ name }),
-      signal,
-    },
-  );
+  return requestJson<ApiWorkspaceSummary>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+    signal,
+  });
 }
 
 export async function switchWorkspace(
@@ -2538,14 +2449,11 @@ export async function deleteWorkspace(
   confirmationName: string,
   signal?: AbortSignal,
 ): Promise<ApiGenericMessage> {
-  return requestJson<ApiGenericMessage>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
-    {
-      method: "DELETE",
-      body: JSON.stringify({ confirmation_name: confirmationName }),
-      signal,
-    },
-  );
+  return requestJson<ApiGenericMessage>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: "DELETE",
+    body: JSON.stringify({ confirmation_name: confirmationName }),
+    signal,
+  });
 }
 
 export async function listWorkspaceMembers(
@@ -2714,28 +2622,13 @@ export async function listWorkspaceAuditLogs(
 // ---------------------------------------------------------------------------
 
 export type StyleBlueprintStatus =
-  | "draft"
-  | "queued"
-  | "processing"
-  | "ready"
-  | "failed"
-  | "archived";
+  "draft" | "queued" | "processing" | "ready" | "failed" | "archived";
 
 export type StyleReferenceVideoStatus =
-  | "uploaded"
-  | "queued"
-  | "extracting"
-  | "completed"
-  | "failed"
-  | "cleaned_up";
+  "uploaded" | "queued" | "extracting" | "completed" | "failed" | "cleaned_up";
 
 export type StyleCoachingStatus =
-  | "queued"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "retrying";
+  "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying";
 
 export type StyleActionStatus = "open" | "applied" | "dismissed";
 
@@ -2974,10 +2867,10 @@ export async function deleteStyleBlueprint(
   blueprintId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await apiFetch(
-    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}`,
-    { method: "DELETE", signal },
-  );
+  const response = await apiFetch(`/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}`, {
+    method: "DELETE",
+    signal,
+  });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw parseErrorPayload(text, response.status);

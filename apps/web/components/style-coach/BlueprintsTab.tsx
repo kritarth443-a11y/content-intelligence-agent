@@ -89,9 +89,8 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [usage, setUsage] = useState<ApiStyleUsageSummary | null>(null);
-  const [templateResult, setTemplateResult] = useState<ApiGenerateTemplateFromBlueprintResponse | null>(
-    null,
-  );
+  const [templateResult, setTemplateResult] =
+    useState<ApiGenerateTemplateFromBlueprintResponse | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [workingAction, setWorkingAction] = useState(false);
@@ -102,7 +101,6 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
     try {
       const res = await listStyleBlueprints();
       setBlueprints(res.items);
-      onBlueprintsChanged?.(res.items);
       setSelectedId((prev) => {
         if (prev && res.items.some((b) => b.id === prev)) {
           return prev;
@@ -116,22 +114,28 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [onBlueprintsChanged]);
+  }, []);
 
   useEffect(() => {
     void loadBlueprints();
   }, [loadBlueprints]);
 
   const selectedBlueprint = blueprints.find((b) => b.id === selectedId) ?? null;
+  const selectedBlueprintId = selectedBlueprint?.id;
+  const selectedBlueprintStatus = selectedBlueprint?.status;
+
+  useEffect(() => {
+    onBlueprintsChanged?.(blueprints);
+  }, [blueprints, onBlueprintsChanged]);
 
   useEffect(() => {
     setTemplateResult(null);
-    if (!selectedBlueprint || selectedBlueprint.status !== "ready") {
+    if (!selectedBlueprintId || selectedBlueprintStatus !== "ready") {
       setUsage(null);
       return;
     }
     let active = true;
-    void getStyleBlueprintUsage(selectedBlueprint.id)
+    void getStyleBlueprintUsage(selectedBlueprintId)
       .then((res) => {
         if (active) {
           setUsage(res);
@@ -145,23 +149,21 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
     return () => {
       active = false;
     };
-  }, [selectedBlueprint?.id, selectedBlueprint?.status]);
+  }, [selectedBlueprintId, selectedBlueprintStatus]);
 
   // Poll while extraction is queued or processing with clean unmount teardown
   useEffect(() => {
     if (
-      !selectedBlueprint ||
-      (selectedBlueprint.status !== "queued" && selectedBlueprint.status !== "processing")
+      !selectedBlueprintId ||
+      (selectedBlueprintStatus !== "queued" && selectedBlueprintStatus !== "processing")
     ) {
       return;
     }
     const timer = setInterval(() => {
-      void getStyleBlueprint(selectedBlueprint.id)
+      void getStyleBlueprint(selectedBlueprintId)
         .then((fresh) => {
           setBlueprints((prev) => {
-            const next = prev.map((b) => (b.id === fresh.id ? fresh : b));
-            onBlueprintsChanged?.(next);
-            return next;
+            return prev.map((b) => (b.id === fresh.id ? fresh : b));
           });
         })
         .catch(() => {
@@ -172,7 +174,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
     return () => {
       clearInterval(timer);
     };
-  }, [selectedBlueprint?.id, selectedBlueprint?.status, onBlueprintsChanged]);
+  }, [selectedBlueprintId, selectedBlueprintStatus]);
 
   async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -196,11 +198,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
         inspiration_attestation_accepted: true,
         auto_delete_references_after_extract: autoDelete,
       });
-      setBlueprints((prev) => {
-        const next = [created, ...prev];
-        onBlueprintsChanged?.(next);
-        return next;
-      });
+      setBlueprints((prev) => [created, ...prev]);
       setSelectedId(created.id);
       setCreateOpen(false);
       setNameInput("");
@@ -251,9 +249,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
       });
       const refreshed = await getStyleBlueprint(selectedBlueprint.id);
       setBlueprints((prev) => {
-        const next = prev.map((b) => (b.id === refreshed.id ? refreshed : b));
-        onBlueprintsChanged?.(next);
-        return next;
+        return prev.map((b) => (b.id === refreshed.id ? refreshed : b));
       });
       setSuccessMsg(`Uploaded reference clip "${file.name}".`);
     } catch (err) {
@@ -281,9 +277,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
       await deleteStyleReferenceVideo(selectedBlueprint.id, refId);
       const refreshed = await getStyleBlueprint(selectedBlueprint.id);
       setBlueprints((prev) => {
-        const next = prev.map((b) => (b.id === refreshed.id ? refreshed : b));
-        onBlueprintsChanged?.(next);
-        return next;
+        return prev.map((b) => (b.id === refreshed.id ? refreshed : b));
       });
       setSuccessMsg("Reference video removed and storage quota released.");
     } catch (err) {
@@ -306,9 +300,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
       await extractStyleBlueprint(selectedBlueprint.id);
       const refreshed = await getStyleBlueprint(selectedBlueprint.id);
       setBlueprints((prev) => {
-        const next = prev.map((b) => (b.id === refreshed.id ? refreshed : b));
-        onBlueprintsChanged?.(next);
-        return next;
+        return prev.map((b) => (b.id === refreshed.id ? refreshed : b));
       });
       setSuccessMsg("Style blueprint extraction queued.");
     } catch (err) {
@@ -331,9 +323,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
       setTemplateResult(created);
       const refreshed = await getStyleBlueprint(selectedBlueprint.id);
       setBlueprints((prev) => {
-        const next = prev.map((b) => (b.id === refreshed.id ? refreshed : b));
-        onBlueprintsChanged?.(next);
-        return next;
+        return prev.map((b) => (b.id === refreshed.id ? refreshed : b));
       });
       setSuccessMsg(`Saved Phase 9 Export Template "${created.name}".`);
     } catch (err) {
@@ -353,12 +343,9 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
     setWorkingAction(true);
     try {
       await deleteStyleBlueprint(selectedBlueprint.id);
-      setBlueprints((prev) => {
-        const next = prev.filter((b) => b.id !== selectedBlueprint.id);
-        onBlueprintsChanged?.(next);
-        setSelectedId(next[0]?.id ?? "");
-        return next;
-      });
+      const next = blueprints.filter((b) => b.id !== selectedBlueprint.id);
+      setBlueprints(next);
+      setSelectedId(next[0]?.id ?? "");
       setSuccessMsg("Style blueprint deleted.");
     } catch (err) {
       setActionError(
@@ -467,7 +454,8 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                   </span>
                 </div>
                 <CardDescription>
-                  {selectedBlueprint.description || "Structural pacing & narrative reference blueprint"}
+                  {selectedBlueprint.description ||
+                    "Structural pacing & narrative reference blueprint"}
                   {selectedBlueprint.creator_label
                     ? ` · Label: ${selectedBlueprint.creator_label}`
                     : ""}
@@ -584,7 +572,9 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                       className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-zinc-100">{ref.original_filename}</p>
+                        <p className="truncate font-medium text-zinc-100">
+                          {ref.original_filename}
+                        </p>
                         <p className="mt-0.5 font-mono text-zinc-400">
                           {formatFileSizeBytes(ref.file_size_bytes)}
                           {ref.duration_ms !== null
@@ -625,8 +615,8 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                 <div>
                   <CardTitle as="h2">Blueprint Pattern Card</CardTitle>
                   <CardDescription>
-                    Structural editing target ranges measured across {selectedBlueprint.reference_count}{" "}
-                    reference clip(s)
+                    Structural editing target ranges measured across{" "}
+                    {selectedBlueprint.reference_count} reference clip(s)
                     {selectedBlueprint.model ? ` · Model: ${selectedBlueprint.model}` : ""}
                     {usage
                       ? ` · Tokens: ${usage.total_input_tokens + usage.total_output_tokens} ($${Number(usage.total_estimated_cost_usd).toFixed(4)})`
@@ -703,19 +693,13 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                   <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
                     <dt className="text-xs text-zinc-400">Integrated Loudness</dt>
                     <dd className="mt-1 font-mono text-sm font-semibold text-zinc-100">
-                      {formatRange(
-                        selectedBlueprint.quantitative_profile.integrated_lufs,
-                        "LUFS",
-                      )}
+                      {formatRange(selectedBlueprint.quantitative_profile.integrated_lufs, "LUFS")}
                     </dd>
                   </div>
                   <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
                     <dt className="text-xs text-zinc-400">First 10s Cuts</dt>
                     <dd className="mt-1 font-mono text-sm font-semibold text-zinc-100">
-                      {formatRange(
-                        selectedBlueprint.quantitative_profile.first_10s_cuts,
-                        "cuts",
-                      )}
+                      {formatRange(selectedBlueprint.quantitative_profile.first_10s_cuts, "cuts")}
                     </dd>
                   </div>
                 </dl>

@@ -232,13 +232,13 @@ class ArqJobDispatcher(JobDispatcher):
         self, payload: ExtractStyleBlueprintJobPayload
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.blueprint_id)
+        job_id = f"style-bp-{uuid.uuid4()}"
         job = await pool.enqueue_job(
             "extract_style_blueprint",
             payload.model_dump(mode="json"),
-            _job_id=f"style-bp-{job_id}",
+            _job_id=job_id,
         )
-        resolved_id = job.job_id if job is not None else f"style-bp-{job_id}"
+        resolved_id = job.job_id if job is not None else job_id
         return DispatchedJob(
             job_id=resolved_id,
             job_name="extract_style_blueprint",

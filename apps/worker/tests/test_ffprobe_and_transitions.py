@@ -9,6 +9,7 @@ import pytest
 
 from app.jobs.probe_metadata import resolve_confined_storage_path, should_skip_terminal_job
 from app.main import WorkerSettings
+from app.media.errors import MediaProcessingError
 from app.media.ffprobe import FFprobeError, parse_ffprobe_output, parse_fps, run_ffprobe
 
 
@@ -138,7 +139,7 @@ def test_worker_registers_probe_job_and_confines_paths(tmp_path: Path) -> None:
     ok = resolve_confined_storage_path(tmp_path, "videos/p1/v1/source.mp4")
     assert ok.is_relative_to(tmp_path.resolve())
 
-    with pytest.raises(FFprobeError):
+    with pytest.raises(MediaProcessingError):
         resolve_confined_storage_path(tmp_path, "../escape.mp4")
-    with pytest.raises(FFprobeError):
+    with pytest.raises(MediaProcessingError):
         resolve_confined_storage_path(tmp_path, "videos/p1/v1/source.exe")

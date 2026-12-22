@@ -235,6 +235,8 @@ class _FakeWorkerSession:
     async def execute(self, statement: object, params: dict[str, object] | None = None) -> _FakeExecResult:
         sql = str(statement)
         args = params or {}
+        if "SELECT p.workspace_id, w.deleted_at" in sql:
+            return _FakeExecResult(row=(self._state["workspace_id"], None))
         if "SELECT status FROM processing_jobs" in sql:
             return _FakeExecResult(row=(self._state["job_status"],))
         if "SELECT status FROM transcripts" in sql:
@@ -284,6 +286,7 @@ class WorkerAnalyzeJobTests(unittest.IsolatedAsyncioTestCase):
         }
         seg_id = str(uuid.uuid4())
         state: dict[str, object] = {
+            "workspace_id": uuid.UUID(payload["workspace_id"]),
             "job_status": "queued",
             "transcript_status": "completed",
             "segment_rows": [(seg_id, 0, 0, 4000, "Key lighting setup rule.", "Host", 0.9)],
@@ -307,6 +310,7 @@ class WorkerAnalyzeJobTests(unittest.IsolatedAsyncioTestCase):
 
         # Retryable rate-limit raises Retry
         state_retry: dict[str, object] = {
+            "workspace_id": uuid.UUID(payload["workspace_id"]),
             "job_status": "queued",
             "transcript_status": "completed",
             "segment_rows": [(seg_id, 0, 0, 4000, "Key lighting setup rule.", "Host", 0.9)],

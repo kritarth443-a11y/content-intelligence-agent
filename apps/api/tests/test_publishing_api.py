@@ -204,6 +204,80 @@ class _FakeResult:
 
 @unittest.skipUnless(_HAS_PYDANTIC_SETTINGS, "pydantic_settings required for PublishingService tests")
 class Phase8PublishingServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generate_and_regenerate_create_schema_valid_processing_jobs(self) -> None:
+        from app.infrastructure.db.models import ProcessingJob
+        from app.services.publishing_service import PublishingService
+
+        wid, pid, vid, tid, cid = (uuid.uuid4() for _ in range(5))
+        clip = SimpleNamespace(
+            id=cid,
+            workspace_id=wid,
+            project_id=pid,
+            video_id=vid,
+            review_status="approved",
+            title_hint="Audio Prep",
+            opening_hook_excerpt="Keep audio consistent.",
+            transcript_excerpt="Keep audio consistent.",
+            segment_ids=[],
+        )
+        video = SimpleNamespace(id=vid, project_id=pid)
+        project = SimpleNamespace(id=pid, title="Creator Project")
+        transcript = SimpleNamespace(id=tid, video_id=vid, status="completed")
+
+        def build_service(package: object | None = None) -> tuple[PublishingService, list[object]]:
+            session = AsyncMock()
+            added: list[object] = []
+
+            def add(obj: object) -> None:
+                if getattr(obj, "id", None) is None:
+                    setattr(obj, "id", uuid.uuid4())
+                added.append(obj)
+
+            session.add = add
+            session.flush = AsyncMock()
+            session.commit = AsyncMock()
+            service = PublishingService(
+                session=session,
+                storage=AsyncMock(),
+                dispatcher=AsyncMock(),
+                settings=SimpleNamespace(arq_max_tries=3, llm_provider="fake"),
+            )
+            service._require_owned_clip = AsyncMock(return_value=(clip, video, project, wid))  # type: ignore[method-assign]
+            service._require_completed_transcript = AsyncMock(return_value=transcript)  # type: ignore[method-assign]
+            service._get_active_publishing_job = AsyncMock(return_value=None)  # type: ignore[method-assign]
+            service._get_latest_completed_analysis = AsyncMock(return_value=None)  # type: ignore[method-assign]
+            service._get_latest_package_row = AsyncMock(return_value=package)  # type: ignore[method-assign]
+            service._require_latest_package = AsyncMock(return_value=package)  # type: ignore[method-assign]
+            return service, added
+
+        service, added = build_service()
+        await service.trigger_generate_publishing(
+            cid, GeneratePublishingRequest(target_platforms=["youtube_shorts"])
+        )
+        generated_jobs = [obj for obj in added if isinstance(obj, ProcessingJob)]
+        self.assertEqual(len(generated_jobs), 1)
+        self.assertEqual(generated_jobs[0].attempt, 1)
+
+        package = SimpleNamespace(
+            id=uuid.uuid4(),
+            analysis_id=None,
+            user_edited_sections=[],
+            video_purpose="educational",
+            target_platforms=["youtube_shorts"],
+            tone="informative",
+            audience=None,
+            status="completed",
+            error_code=None,
+            error_message=None,
+        )
+        service, added = build_service(package)
+        await service.regenerate_publishing(
+            cid, RegeneratePublishingRequest(section="hooks", overwrite_user_edits=True)
+        )
+        regenerated_jobs = [obj for obj in added if isinstance(obj, ProcessingJob)]
+        self.assertEqual(len(regenerated_jobs), 1)
+        self.assertEqual(regenerated_jobs[0].attempt, 1)
+
     async def test_service_blocks_unapproved_clip_enforces_409_conflict_and_supports_draft_approval_revert(self) -> None:
         from app.core.exceptions import ConflictError
         from app.services.publishing_service import PublishingService

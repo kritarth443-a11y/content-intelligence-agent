@@ -127,7 +127,7 @@ async def _fail_export(
             SET status = :status_val,
                 stage = :status_val,
                 error_code = :error_code,
-                error_message = :error_message,
+                error_detail = :error_message,
                 completed_at = :now,
                 updated_at = :now
             WHERE id = :job_id
@@ -442,7 +442,7 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                     """
                     UPDATE processing_jobs
                     SET status = 'processing', stage = 'preparing_assets', percent = 5,
-                        attempts = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
+                        attempt = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
                     WHERE id = :job_id
                     """
                 ),
@@ -592,7 +592,7 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                             """
                             UPDATE processing_jobs
                             SET status = 'retrying', stage = 'retrying',
-                                error_code = :error_code, error_message = :error_message, updated_at = :now
+                                error_code = :error_code, error_detail = :error_message, updated_at = :now
                             WHERE id = :job_id
                             """
                         ),

@@ -192,7 +192,7 @@ async def _fail_permanently(
             """
             UPDATE processing_jobs
             SET status = 'failed', stage = 'failed', error_code = :error_code,
-                error_message = :error_message, completed_at = :now, updated_at = :now
+                error_detail = :error_message, completed_at = :now, updated_at = :now
             WHERE id = :job_id
             """
         ),
@@ -417,7 +417,7 @@ async def generate_clip_publishing(
                     """
                     UPDATE processing_jobs
                     SET status = 'processing', stage = 'loading_clip_context', percent = 15,
-                        attempts = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
+                        attempt = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
                     WHERE id = :job_id
                     """
                 ),
@@ -551,7 +551,7 @@ async def generate_clip_publishing(
                             """
                             UPDATE processing_jobs
                             SET status = 'retrying', stage = 'retrying',
-                                error_code = :error_code, error_message = :error_message,
+                                error_code = :error_code, error_detail = :error_message,
                                 updated_at = :now
                             WHERE id = :job_id
                             """

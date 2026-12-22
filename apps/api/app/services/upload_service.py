@@ -178,6 +178,28 @@ class UploadService:
             raise
 
         digest = hasher.hexdigest()
+        duplicate_stmt = select(Video).where(
+            Video.project_id == video.project_id,
+            Video.sha256 == digest,
+            Video.id != video.id,
+        )
+        duplicate = (await self._session.execute(duplicate_stmt)).scalar_one_or_none()
+        if duplicate is not None:
+            video.status = VideoStatus.FAILED.value
+            video.error_message = "Duplicate video SHA256 already exists in this project."
+            video.storage_key = None
+            if self._tenant is not None:
+                await QuotaService(self._session).release_monthly_video(
+                    self._tenant.workspace_id
+                )
+            await self._session.commit()
+            await self._storage.delete(staging_key)
+            raise ConflictError(
+                code="duplicate_video",
+                message="A video with identical SHA256 already exists in this project.",
+                details={"existing_video_id": str(duplicate.id), "sha256": digest},
+            )
+
         video.file_size_bytes = total_bytes
         video.sha256 = digest
         video.storage_key = staging_key
@@ -205,6 +227,7 @@ class UploadService:
                 status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
+        ws_id = self._tenant.workspace_id if self._tenant is not None else None
         dup_stmt = select(Video).where(
             Video.project_id == video.project_id,
             Video.sha256 == video.sha256,
@@ -215,6 +238,8 @@ class UploadService:
             staging_key = video.storage_key
             video.status = VideoStatus.FAILED.value
             video.error_message = "Duplicate video SHA256 already exists in this project."
+            if ws_id is not None:
+                await QuotaService(self._session).release_monthly_video(ws_id)
             await self._session.commit()
             await self._storage.delete(staging_key)
             raise ConflictError(
@@ -224,7 +249,6 @@ class UploadService:
             )
 
         staging_key = video.storage_key
-        ws_id = self._tenant.workspace_id if self._tenant is not None else None
         if ws_id is not None:
             assert_storage_key_belongs_to_workspace(
                 staging_key, ws_id, allow_legacy_prefixes=True

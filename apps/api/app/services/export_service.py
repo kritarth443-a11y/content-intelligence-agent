@@ -579,7 +579,7 @@ class ExportService:
                 select(Transcript)
                 .where(
                     Transcript.video_id == clip.video_id,
-                    Transcript.workspace_id == workspace_id,
+                    Transcript.project_id == clip.project_id,
                 )
                 .order_by(Transcript.created_at.desc())
             )
@@ -967,6 +967,7 @@ class ExportService:
             detail_json={"export_job_id": str(export_job_id), "clip_id": str(clip.id)},
         )
         self._session.add(processing_job)
+        await self._session.flush()
         self._session.add(export_job)
         self._session.add(event)
         await self._session.commit()

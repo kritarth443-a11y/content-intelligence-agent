@@ -228,6 +228,7 @@ class Phase9HttpRangeDownloadTests(unittest.TestCase):
         full_res = client.get(f"/api/v1/exports/{export_id}/download")
         self.assertEqual(full_res.status_code, 200)
         self.assertEqual(full_res.headers.get("accept-ranges"), "bytes")
+        self.assertEqual(full_res.headers.get("x-content-type-options"), "nosniff")
         self.assertEqual(full_res.content, data)
 
         part_res = client.get(
@@ -236,6 +237,7 @@ class Phase9HttpRangeDownloadTests(unittest.TestCase):
         )
         self.assertEqual(part_res.status_code, 206)
         self.assertEqual(part_res.headers.get("content-range"), "bytes 2-5/10")
+        self.assertEqual(part_res.headers.get("x-content-type-options"), "nosniff")
         self.assertEqual(part_res.content, b"CDEF")
 
         bad_res = client.get(
@@ -244,6 +246,7 @@ class Phase9HttpRangeDownloadTests(unittest.TestCase):
         )
         self.assertEqual(bad_res.status_code, 416)
         self.assertEqual(bad_res.headers.get("content-range"), "bytes */10")
+        self.assertEqual(bad_res.headers.get("x-content-type-options"), "nosniff")
 
 
 class _FakeResult:
@@ -301,12 +304,24 @@ class Phase9ExportServiceTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             storage = LocalStorageBackend(Path(tmp))
             session = AsyncMock()
-            session.add = lambda obj: None
+            session_operations: list[tuple[str, str | None]] = []
+
+            def _record_add(obj: object) -> None:
+                session_operations.append(("add", type(obj).__name__))
+
+            async def _record_flush() -> None:
+                session_operations.append(("flush", None))
+
+            session.add = _record_add
+            session.flush = _record_flush
             session.commit = AsyncMock()
             dispatcher = AsyncMock()
             settings = SimpleNamespace()
             service = ExportService(session=session, storage=storage, dispatcher=dispatcher, settings=settings)  # type: ignore[arg-type]
             service._projects = AsyncMock()
+            service._projects.resolve_workspace_ids = AsyncMock(
+                return_value=(uuid.uuid4(), wid)
+            )
             service._projects.get_or_create_dev_context = AsyncMock(
                 return_value=(SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=wid))
             )
@@ -364,3 +379,21 @@ class Phase9ExportServiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.clip_id, cid)
             self.assertEqual(res.status.value, "queued")
             dispatcher.enqueue_render_export.assert_awaited_once()
+            processing_add = session_operations.index(("add", "ProcessingJob"))
+            flush_position = session_operations.index(("flush", None))
+            export_add = session_operations.index(("add", "ExportJob"))
+            self.assertLess(processing_add, flush_position)
+            self.assertLess(flush_position, export_add)
+
+            # Subtitle lookup is scoped through the owning project, not a nonexistent transcript workspace column.
+            transcript = SimpleNamespace(id=uuid.uuid4(), language="en")
+            session.execute = AsyncMock(
+                side_effect=[
+                    _FakeResult(single=None),
+                    _FakeResult(single=transcript),
+                    _FakeResult(items=[]),
+                ]
+            )
+            track = await service._get_or_create_track_row(approved_clip, wid)
+            self.assertEqual(track.source_transcript_id, transcript.id)
+            self.assertEqual(track.project_id, pid)

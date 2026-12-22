@@ -2,13 +2,16 @@ import type { ReactNode } from "react";
 
 export type NotificationVariant = "info" | "success" | "warning" | "error";
 
-export interface NotificationProps {
+interface NotificationBaseProps {
   variant?: NotificationVariant;
   title?: string;
-  message: string;
   onDismiss?: () => void;
   className?: string;
+  action?: ReactNode;
 }
+
+export type NotificationProps = NotificationBaseProps &
+  ({ message: string; description?: never } | { description: string; message?: never });
 
 const VARIANT_STYLES: Record<NotificationVariant, string> = {
   info: "border-sky-500/40 bg-sky-950/35 text-sky-100",
@@ -66,10 +69,13 @@ export function Notification({
   variant = "info",
   title,
   message,
+  description,
+  action,
   onDismiss,
   className,
 }: NotificationProps) {
   const isAssertive = variant === "error" || variant === "warning";
+  const content = message ?? description;
 
   return (
     <div
@@ -86,7 +92,8 @@ export function Notification({
       <NotificationIcon variant={variant} />
       <div className="min-w-0 flex-1">
         {title ? <p className="font-semibold">{title}</p> : null}
-        <p className={title ? "mt-0.5 text-zinc-200/90" : ""}>{message}</p>
+        <p className={title ? "mt-0.5 text-zinc-200/90" : ""}>{content}</p>
+        {action ? <div className="mt-2">{action}</div> : null}
       </div>
       {onDismiss ? (
         <button

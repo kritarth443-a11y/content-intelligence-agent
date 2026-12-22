@@ -359,13 +359,18 @@ class AuthService:
             expires_at=now + timedelta(minutes=60),
         )
 
-        self._session.add_all([user, workspace, membership, subscription, verify_token])
+        self._session.add(user)
+        await self._session.flush()
+        self._session.add(workspace)
+        await self._session.flush()
+        self._session.add_all([membership, subscription, verify_token])
         _, raw_session, raw_csrf = await self._create_session(
             user_id=user_id,
             active_workspace_id=ws_id,
             user_agent=user_agent,
             ip_prefix=ip_prefix,
         )
+        await self._session.flush()
         await self._log_audit(
             action="auth.register",
             workspace_id=ws_id,

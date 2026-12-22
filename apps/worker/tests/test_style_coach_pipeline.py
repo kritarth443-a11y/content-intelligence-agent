@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import ast
 from decimal import Decimal
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 import uuid
+from unittest.mock import patch
 
 try:
     import arq  # noqa: F401
@@ -16,7 +19,7 @@ except ImportError:
 
 from app.intelligence.providers import FakeLLMProvider, LLMError, LLMErrorCode
 from app.media.ffprobe import ExtractedVideoMetadata
-from app.style_coach.engine import StyleCoachEngine, StyleCoachEngineConfig
+from app.style_coach import StyleCoachEngine, StyleCoachEngineConfig
 from app.style_coach.heuristic import build_heuristic_narrative_profile
 from app.style_coach.metrics import aggregate_reference_metrics
 from app.style_coach.prompts import (
@@ -170,6 +173,21 @@ class Phase115StyleCoachPipelineTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("extract_style_blueprint", main_src)
         self.assertIn("generate_style_coaching_report", main_src)
+        job_src = (
+            Path(__file__).resolve().parents[1] / "app" / "jobs" / "generate_style_coaching.py"
+        ).read_text(encoding="utf-8")
+        ownership_calls = [
+            node
+            for node in ast.walk(ast.parse(job_src))
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "verify_video_workspace_ownership"
+        ]
+        self.assertEqual(len(ownership_calls), 1)
+        keyword_names = {keyword.arg for keyword in ownership_calls[0].keywords}
+        self.assertIn("expected_workspace_id", keyword_names)
+        self.assertNotIn("workspace_id", keyword_names)
+        self.assertIn("SELECT id, storage_key, file_size_bytes", job_src)
 
         from app.security.tenant_storage import (
             TenantStorageError,
@@ -286,7 +304,7 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
                 sessions.append(s)
                 return s
 
-            async def fake_probe(path, size):
+            async def fake_probe(path, *, timeout_seconds):
                 return ExtractedVideoMetadata(
                     duration_ms=30_000,
                     width=1080,
@@ -295,7 +313,7 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
                     aspect_ratio="9:16",
                     video_codec="h264",
                     audio_codec="aac",
-                    file_size_bytes=size,
+                    file_size_bytes=abs_file.stat().st_size,
                     bitrate_kbps=800,
                     has_audio=True,
                     audio_channels=1,
@@ -304,15 +322,33 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
 
             secret_phrase = "unique copyrighted script line never to store in database"
 
-            async def fake_transcribe(path, meta):
-                return [
-                    TranscriptSegmentInput(
-                        id="r-1",
-                        start_ms=0,
-                        end_ms=4000,
-                        text=secret_phrase,
+            async def fake_audio_extract(source_path, audio_path, metadata, *, config):
+                self.assertEqual(audio_path.parent.name, "artifacts")
+                audio_path.write_bytes(b"synthetic wav")
+                return SimpleNamespace(
+                    produced=True,
+                    local_path=audio_path,
+                    duration_ms=metadata.duration_ms,
+                )
+
+            class _FakeTranscriptionBackend:
+                async def transcribe(self, request):
+                    assert request.audio_path.is_file()
+                    assert request.allowed_root is not None
+                    assert request.audio_path.is_relative_to(request.allowed_root)
+                    return SimpleNamespace(
+                        segments=[
+                            SimpleNamespace(
+                                segment_index=0,
+                                start_ms=0,
+                                end_ms=4000,
+                                text=secret_phrase,
+                                speaker_label=None,
+                            )
+                        ]
                     )
-                ]
+
+            backend = _FakeTranscriptionBackend()
 
             async def fake_metrics(path, meta, segs):
                 return _sample_metrics(), []
@@ -320,21 +356,27 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
             ctx = {
                 "db_session_factory": session_factory,
                 "storage_root": str(storage_root),
-                "probe_runner": fake_probe,
-                "ephemeral_transcriber": fake_transcribe,
                 "metrics_extractor": fake_metrics,
                 "env": "test",
             }
-            out = asyncio.run(
-                extract_style_blueprint(
-                    ctx,
-                    {
-                        "blueprint_id": str(bp_id),
-                        "workspace_id": str(ws_id),
-                        "use_heuristic_fallback": True,
-                    },
+            with (
+                patch("app.jobs.extract_style_blueprint.run_ffprobe", new=fake_probe),
+                patch("app.jobs.extract_style_blueprint.extract_audio_track", new=fake_audio_extract),
+                patch(
+                    "app.jobs.extract_style_blueprint._resolve_transcription_backend",
+                    return_value=backend,
+                ),
+            ):
+                out = asyncio.run(
+                    extract_style_blueprint(
+                        ctx,
+                        {
+                            "blueprint_id": str(bp_id),
+                            "workspace_id": str(ws_id),
+                            "use_heuristic_fallback": True,
+                        },
+                    )
                 )
-            )
             self.assertEqual(out["status"], "ready")
             self.assertTrue(out["auto_deleted_sources"])
             # Raw reference file deleted from storage

@@ -238,8 +238,20 @@ function mockExportStudioFetch({
         clip_duration_ms: 15000,
         source_transcript_id: "tr-1",
         cues: [
-          { id: "cue-1", start_ms: 0, end_ms: 4000, text: "Always isolate deterministic stages.", speaker: "Host" },
-          { id: "cue-2", start_ms: 4500, end_ms: 9000, text: "Verify output streams before publish.", speaker: "Host" },
+          {
+            id: "cue-1",
+            start_ms: 0,
+            end_ms: 4000,
+            text: "Always isolate deterministic stages.",
+            speaker: "Host",
+          },
+          {
+            id: "cue-2",
+            start_ms: 4500,
+            end_ms: 9000,
+            text: "Verify output streams before publish.",
+            speaker: "Host",
+          },
         ],
         original_cues_available: true,
         is_edited: false,
@@ -347,7 +359,11 @@ describe("ExportStudioView", () => {
 
     render(
       <DevPreviewProvider>
-        <ExportStudioView initialProjectId={PROJECT_ID} initialVideoId={VIDEO_ID} initialClipId={CLIP_ID} />
+        <ExportStudioView
+          initialProjectId={PROJECT_ID}
+          initialVideoId={VIDEO_ID}
+          initialClipId={CLIP_ID}
+        />
       </DevPreviewProvider>,
     );
 
@@ -371,7 +387,11 @@ describe("ExportStudioView", () => {
 
     render(
       <DevPreviewProvider>
-        <ExportStudioView initialProjectId={PROJECT_ID} initialVideoId={VIDEO_ID} initialClipId={CLIP_ID} />
+        <ExportStudioView
+          initialProjectId={PROJECT_ID}
+          initialVideoId={VIDEO_ID}
+          initialClipId={CLIP_ID}
+        />
       </DevPreviewProvider>,
     );
 
@@ -386,7 +406,11 @@ describe("ExportStudioView", () => {
       "href",
       expect.stringContaining("/api/v1/exports/exp-1/download?download=true"),
     );
-    expect(screen.getByRole("link", { name: "Download .SRT" })).toHaveAttribute(
+    const subtitleDownload = screen
+      .getAllByRole("link", { name: "Download .SRT" })
+      .find((link) => link.getAttribute("href")?.includes("/api/v1/exports/exp-1/subtitles.srt"));
+    expect(subtitleDownload).toBeDefined();
+    expect(subtitleDownload).toHaveAttribute(
       "href",
       expect.stringContaining("/api/v1/exports/exp-1/subtitles.srt"),
     );
@@ -397,7 +421,11 @@ describe("ExportStudioView", () => {
 
     render(
       <DevPreviewProvider>
-        <ExportStudioView initialProjectId={PROJECT_ID} initialVideoId={VIDEO_ID} initialClipId={CLIP_ID} />
+        <ExportStudioView
+          initialProjectId={PROJECT_ID}
+          initialVideoId={VIDEO_ID}
+          initialClipId={CLIP_ID}
+        />
       </DevPreviewProvider>,
     );
 
@@ -407,7 +435,12 @@ describe("ExportStudioView", () => {
 
     const startInputs = screen.getAllByRole("spinbutton");
     // Second cue start_ms overlaps first cue (0..4000) when set to 2000
-    fireEvent.change(startInputs[2], { target: { value: "2000" } });
+    const secondCueStartInput = startInputs[2];
+    expect(secondCueStartInput).toBeDefined();
+    if (!secondCueStartInput) {
+      throw new Error("Expected a start-time input for the second subtitle cue.");
+    }
+    fireEvent.change(secondCueStartInput, { target: { value: "2000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Subtitles" }));
 
     expect(screen.getByText(/overlaps previous cue ending at 4000ms/i)).toBeInTheDocument();
