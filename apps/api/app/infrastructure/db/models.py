@@ -45,6 +45,9 @@ from app.domain.ingestion import (
     PublishingStatus,
     PublishingTone,
     PublishingVideoPurpose,
+    StyleBlueprintStatus,
+    StyleCoachingStatus,
+    StyleReferenceVideoStatus,
     SubscriptionStatus,
     TranscriptStatus,
     VideoAssetKind,
@@ -543,7 +546,7 @@ class LLMUsageRecord(Base):
     __tablename__ = "llm_usage_records"
     __table_args__ = (
         CheckConstraint(
-            "stage IN ('map', 'reduce', 'repair', 'single_pass', 'clip_scoring', 'clip_repair', 'publishing_full', 'publishing_section', 'publishing_repair')",
+            "stage IN ('map', 'reduce', 'repair', 'single_pass', 'clip_scoring', 'clip_repair', 'publishing_full', 'publishing_section', 'publishing_repair', 'style_blueprint', 'style_coaching', 'style_repair')",
             name="llm_usage_stage_valid",
         ),
         CheckConstraint("input_tokens >= 0", name="llm_usage_input_tokens_non_negative"),
@@ -555,6 +558,8 @@ class LLMUsageRecord(Base):
         Index("ix_llm_usage_records_analysis_id", "analysis_id"),
         Index("ix_llm_usage_records_clip_run_id", "clip_run_id"),
         Index("ix_llm_usage_records_publishing_package_id", "publishing_package_id"),
+        Index("ix_llm_usage_records_style_blueprint_id", "style_blueprint_id"),
+        Index("ix_llm_usage_records_style_coaching_report_id", "style_coaching_report_id"),
         Index("ix_llm_usage_records_job_id", "job_id"),
     )
 
@@ -570,6 +575,12 @@ class LLMUsageRecord(Base):
     )
     publishing_package_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("publishing_packages.id", ondelete="CASCADE"), nullable=True
+    )
+    style_blueprint_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("style_blueprints.id", ondelete="CASCADE"), nullable=True
+    )
+    style_coaching_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("style_coaching_reports.id", ondelete="CASCADE"), nullable=True
     )
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
@@ -592,6 +603,10 @@ class LLMUsageRecord(Base):
     analysis: Mapped[ContentAnalysis | None] = relationship(back_populates="usage_records")
     clip_run: Mapped[ClipRun | None] = relationship(back_populates="usage_records")
     publishing_package: Mapped[PublishingPackage | None] = relationship(
+        back_populates="usage_records"
+    )
+    style_blueprint: Mapped[StyleBlueprint | None] = relationship(back_populates="usage_records")
+    style_coaching_report: Mapped[StyleCoachingReport | None] = relationship(
         back_populates="usage_records"
     )
 
@@ -1492,6 +1507,192 @@ class SecurityAuditLog(Base):
     metadata_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
     ip_prefix: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class StyleBlueprint(Base):
+    """Reusable workspace-owned structural pacing & narrative style blueprint (Phase 11.5)."""
+
+    __tablename__ = "style_blueprints"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ('{StyleBlueprintStatus.DRAFT.value}', '{StyleBlueprintStatus.QUEUED.value}', "
+            f"'{StyleBlueprintStatus.PROCESSING.value}', '{StyleBlueprintStatus.READY.value}', "
+            f"'{StyleBlueprintStatus.FAILED.value}', '{StyleBlueprintStatus.ARCHIVED.value}')",
+            name="style_blueprints_status_valid",
+        ),
+        CheckConstraint("reference_count >= 0", name="style_blueprints_ref_count_non_neg"),
+        Index("ix_style_blueprints_workspace_id", "workspace_id"),
+        Index("ix_style_blueprints_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    creator_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=StyleBlueprintStatus.DRAFT.value, nullable=False
+    )
+    inspiration_attestation_accepted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    auto_delete_references_after_extract: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    reference_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    quantitative_profile: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    narrative_profile: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    generated_export_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("export_templates.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    schema_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    limitations_disclosure: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    validation_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    references: Mapped[list[StyleReferenceVideo]] = relationship(
+        back_populates="blueprint", cascade="all, delete-orphan"
+    )
+    coaching_reports: Mapped[list[StyleCoachingReport]] = relationship(
+        back_populates="blueprint", cascade="all, delete-orphan"
+    )
+    usage_records: Mapped[list[LLMUsageRecord]] = relationship(
+        back_populates="style_blueprint", cascade="all, delete-orphan"
+    )
+
+
+class StyleReferenceVideo(Base):
+    """Reference clip uploaded for quantitative extraction only (never stores full copyrighted scripts)."""
+
+    __tablename__ = "style_reference_videos"
+    __table_args__ = (
+        UniqueConstraint("blueprint_id", "sha256", name="uq_style_ref_blueprint_sha256"),
+        CheckConstraint(
+            f"status IN ('{StyleReferenceVideoStatus.UPLOADED.value}', "
+            f"'{StyleReferenceVideoStatus.QUEUED.value}', "
+            f"'{StyleReferenceVideoStatus.EXTRACTING.value}', "
+            f"'{StyleReferenceVideoStatus.COMPLETED.value}', "
+            f"'{StyleReferenceVideoStatus.FAILED.value}', "
+            f"'{StyleReferenceVideoStatus.CLEANED_UP.value}')",
+            name="style_reference_videos_status_valid",
+        ),
+        CheckConstraint("file_size_bytes >= 0", name="style_reference_videos_size_non_neg"),
+        Index("ix_style_reference_videos_workspace_id", "workspace_id"),
+        Index("ix_style_reference_videos_blueprint_id", "blueprint_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    blueprint_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("style_blueprints.id", ondelete="CASCADE"), nullable=False
+    )
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    is_source_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    has_audio: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=StyleReferenceVideoStatus.UPLOADED.value, nullable=False
+    )
+    extracted_metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    blueprint: Mapped[StyleBlueprint] = relationship(back_populates="references")
+
+
+class StyleCoachingReport(Base):
+    """Per-video deterministic gap analysis, style alignment score, and timestamped editing checklist."""
+
+    __tablename__ = "style_coaching_reports"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ('{StyleCoachingStatus.QUEUED.value}', '{StyleCoachingStatus.PROCESSING.value}', "
+            f"'{StyleCoachingStatus.COMPLETED.value}', '{StyleCoachingStatus.FAILED.value}', "
+            f"'{StyleCoachingStatus.CANCELLED.value}', '{StyleCoachingStatus.RETRYING.value}')",
+            name="style_coaching_reports_status_valid",
+        ),
+        CheckConstraint(
+            "alignment_score IS NULL OR (alignment_score >= 0 AND alignment_score <= 100)",
+            name="style_coaching_reports_alignment_range",
+        ),
+        Index("ix_style_coaching_reports_workspace_id", "workspace_id"),
+        Index("ix_style_coaching_reports_project_id", "project_id"),
+        Index("ix_style_coaching_reports_video_id", "video_id"),
+        Index("ix_style_coaching_reports_blueprint_id", "blueprint_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    transcript_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="CASCADE"), nullable=False
+    )
+    blueprint_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("style_blueprints.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default=StyleCoachingStatus.QUEUED.value, nullable=False
+    )
+    user_video_metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    gap_analysis: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    alignment_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    dimension_scores: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    timestamped_actions: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    phase_handoff_presets: Mapped[dict[str, object]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    generated_export_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("export_templates.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    schema_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    limitations_disclosure: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    validation_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    blueprint: Mapped[StyleBlueprint] = relationship(back_populates="coaching_reports")
+    usage_records: Mapped[list[LLMUsageRecord]] = relationship(
+        back_populates="style_coaching_report", cascade="all, delete-orphan"
+    )
 
 
 

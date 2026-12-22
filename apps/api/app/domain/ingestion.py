@@ -225,3 +225,36 @@ class WebhookEventStatus(StrEnum):
     FAILED = "failed"
 
 
+class StyleBlueprintStatus(StrEnum):
+    DRAFT = "draft"
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
+    ARCHIVED = "archived"
+
+
+class StyleReferenceVideoStatus(StrEnum):
+    UPLOADED = "uploaded"
+    QUEUED = "queued"
+    EXTRACTING = "extracting"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CLEANED_UP = "cleaned_up"
+
+
+class StyleCoachingStatus(StrEnum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    RETRYING = "retrying"
+
+
+class StyleActionStatus(StrEnum):
+    OPEN = "open"
+    APPLIED = "applied"
+    DISMISSED = "dismissed"
+
+
