@@ -569,7 +569,10 @@ describe("Step 3D AnalysisView", () => {
           ],
         });
       }
-      if (url.endsWith("/api/v1/videos/vid-1/analysis/findings/unn-1") && init?.method === "PATCH") {
+      if (
+        url.endsWith("/api/v1/videos/vid-1/analysis/findings/unn-1") &&
+        init?.method === "PATCH"
+      ) {
         const parsed = JSON.parse(String(init.body ?? "{}")) as { decision?: string };
         return jsonResponse({
           analysis_id: "an-1",
@@ -766,10 +769,9 @@ describe("Step 3D AnalysisView", () => {
     expect(document.querySelectorAll("script").length).toBe(0);
 
     // Phase 7 remains isolated behind link labeled Phase 7 Preview
-    expect(screen.getByRole("link", { name: /Review Clip Candidates \(Phase 7 Preview\)/i })).toHaveAttribute(
-      "href",
-      "/clips?project=proj-1",
-    );
+    expect(
+      screen.getByRole("link", { name: /Review Clip Candidates \(Phase 7 Preview\)/i }),
+    ).toHaveAttribute("href", "/clips?project=proj-1");
 
     // Click topic timestamp citation -> jumps cleanly
     fireEvent.click(screen.getByRole("button", { name: /Jump to topic 45-Degree Key Lighting/i }));
@@ -780,11 +782,15 @@ describe("Step 3D AnalysisView", () => {
     // Human review Approve -> Dismiss -> Reset
     fireEvent.click(screen.getByRole("button", { name: "Approve Candidate" }));
     await waitFor(() => {
-      expect(screen.getByText('Saved review decision "approved" for finding unn-1.')).toBeInTheDocument();
+      expect(
+        screen.getByText('Saved review decision "approved" for finding unn-1.'),
+      ).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => {
-      expect(screen.getByText('Saved review decision "dismissed" for finding unn-1.')).toBeInTheDocument();
+      expect(
+        screen.getByText('Saved review decision "dismissed" for finding unn-1.'),
+      ).toBeInTheDocument();
     });
 
     // Search + <mark> highlighting & clear
@@ -1109,7 +1115,9 @@ describe("Step 3D AnalysisView", () => {
     { state: "empty", expectedText: /No analysis data in empty preview mode/i },
     { state: "error", expectedText: /Unable to load content analysis/i },
   ])("honors DevPreviewProvider $state state on AnalysisView", ({ state, expectedText }) => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({ items: [], total: 0 }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: [], total: 0 }),
+    );
 
     render(
       <DevPreviewProvider initialState={state}>
@@ -1145,7 +1153,8 @@ describe("Step 3D ClipsView", () => {
       duration_ms: currentEndMs - currentStartMs,
       title_hint: "Lock Audio Gain Before Touching Camera Exposure <script>alert(3)</script>",
       opening_hook_excerpt: "Lock your audio headroom before dialing exposure.",
-      transcript_excerpt: "Lock your audio headroom before dialing exposure so speech peaks never clip.",
+      transcript_excerpt:
+        "Lock your audio headroom before dialing exposure so speech peaks never clip.",
       segment_ids: ["seg-1"],
       structure_markers: {
         opening_start_ms: currentStartMs,
@@ -1283,7 +1292,9 @@ describe("Step 3D ClipsView", () => {
         return jsonResponse(buildCandidate());
       }
       if (url.includes("/api/v1/videos/vid-1/clips/clip-1/review") && method === "PATCH") {
-        const body = JSON.parse(String(init?.body ?? "{}")) as { decision: "approved" | "rejected" | "pending" };
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          decision: "approved" | "rejected" | "pending";
+        };
         currentReviewStatus = body.decision;
         return jsonResponse(buildCandidate());
       }
@@ -1342,7 +1353,9 @@ describe("Step 3D ClipsView", () => {
     expect(screen.queryByText(/viral guarantee/i)).not.toBeInTheDocument();
     expect(document.querySelectorAll("script").length).toBe(0);
 
-    const card = screen.getByText("Rank #1").closest("section, div[aria-labelledby]") as HTMLElement;
+    const card = screen
+      .getByText("Rank #1")
+      .closest("section, div[aria-labelledby]") as HTMLElement;
     expect(card).not.toBeNull();
 
     // All 7 explainable score labels rendered
@@ -1573,7 +1586,9 @@ describe("Step 3D ClipsView", () => {
     { state: "empty", expectedText: /No clip candidates in empty preview mode/i },
     { state: "error", expectedText: /Unable to load clip candidates/i },
   ])("honors DevPreviewProvider $state state on ClipsView", ({ state, expectedText }) => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({ items: [], total: 0 }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ items: [], total: 0 }),
+    );
 
     render(
       <DevPreviewProvider initialState={state}>

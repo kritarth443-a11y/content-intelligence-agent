@@ -89,9 +89,8 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [usage, setUsage] = useState<ApiStyleUsageSummary | null>(null);
-  const [templateResult, setTemplateResult] = useState<ApiGenerateTemplateFromBlueprintResponse | null>(
-    null,
-  );
+  const [templateResult, setTemplateResult] =
+    useState<ApiGenerateTemplateFromBlueprintResponse | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [workingAction, setWorkingAction] = useState(false);
@@ -467,7 +466,8 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                   </span>
                 </div>
                 <CardDescription>
-                  {selectedBlueprint.description || "Structural pacing & narrative reference blueprint"}
+                  {selectedBlueprint.description ||
+                    "Structural pacing & narrative reference blueprint"}
                   {selectedBlueprint.creator_label
                     ? ` · Label: ${selectedBlueprint.creator_label}`
                     : ""}
@@ -584,7 +584,9 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                       className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-zinc-100">{ref.original_filename}</p>
+                        <p className="truncate font-medium text-zinc-100">
+                          {ref.original_filename}
+                        </p>
                         <p className="mt-0.5 font-mono text-zinc-400">
                           {formatFileSizeBytes(ref.file_size_bytes)}
                           {ref.duration_ms !== null
@@ -625,8 +627,8 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                 <div>
                   <CardTitle as="h2">Blueprint Pattern Card</CardTitle>
                   <CardDescription>
-                    Structural editing target ranges measured across {selectedBlueprint.reference_count}{" "}
-                    reference clip(s)
+                    Structural editing target ranges measured across{" "}
+                    {selectedBlueprint.reference_count} reference clip(s)
                     {selectedBlueprint.model ? ` · Model: ${selectedBlueprint.model}` : ""}
                     {usage
                       ? ` · Tokens: ${usage.total_input_tokens + usage.total_output_tokens} ($${Number(usage.total_estimated_cost_usd).toFixed(4)})`
@@ -703,19 +705,13 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                   <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
                     <dt className="text-xs text-zinc-400">Integrated Loudness</dt>
                     <dd className="mt-1 font-mono text-sm font-semibold text-zinc-100">
-                      {formatRange(
-                        selectedBlueprint.quantitative_profile.integrated_lufs,
-                        "LUFS",
-                      )}
+                      {formatRange(selectedBlueprint.quantitative_profile.integrated_lufs, "LUFS")}
                     </dd>
                   </div>
                   <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
                     <dt className="text-xs text-zinc-400">First 10s Cuts</dt>
                     <dd className="mt-1 font-mono text-sm font-semibold text-zinc-100">
-                      {formatRange(
-                        selectedBlueprint.quantitative_profile.first_10s_cuts,
-                        "cuts",
-                      )}
+                      {formatRange(selectedBlueprint.quantitative_profile.first_10s_cuts, "cuts")}
                     </dd>
                   </div>
                 </dl>

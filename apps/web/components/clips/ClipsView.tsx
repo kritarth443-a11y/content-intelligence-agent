@@ -51,7 +51,8 @@ const SIGNAL_METADATA: Record<ClipSignalKey, SignalMetadataEntry> = {
   hook_strength: {
     label: "Hook Strength",
     weightLabel: "20%",
-    description: "Evaluates whether the first few seconds present a clear point of interest or question.",
+    description:
+      "Evaluates whether the first few seconds present a clear point of interest or question.",
   },
   context_completeness: {
     label: "Context Completeness",
@@ -61,12 +62,14 @@ const SIGNAL_METADATA: Record<ClipSignalKey, SignalMetadataEntry> = {
   standalone_value: {
     label: "Standalone Value",
     weightLabel: "15%",
-    description: "Assesses whether a viewer gets a complete insight without watching the full episode.",
+    description:
+      "Assesses whether a viewer gets a complete insight without watching the full episode.",
   },
   information_density: {
     label: "Information Density",
     weightLabel: "15%",
-    description: "Measures useful takeaways and clarity per second relative to conversational filler.",
+    description:
+      "Measures useful takeaways and clarity per second relative to conversational filler.",
   },
   storytelling_quality: {
     label: "Storytelling Quality",
@@ -81,7 +84,8 @@ const SIGNAL_METADATA: Record<ClipSignalKey, SignalMetadataEntry> = {
   duration_suitability: {
     label: "Duration Suitability",
     weightLabel: "10%",
-    description: "Deterministic score measuring alignment with the creator's target min/max window.",
+    description:
+      "Deterministic score measuring alignment with the creator's target min/max window.",
   },
 };
 
@@ -447,9 +451,7 @@ export function ClipsView() {
       setBannerMessage(`Clip discovery job ${triggered.job_id} queued.`);
       await loadClipState(selectedVideoId);
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Failed to queue clip discovery job.",
-      );
+      setActionError(err instanceof Error ? err.message : "Failed to queue clip discovery job.");
     } finally {
       setIsTriggering(false);
     }
@@ -566,18 +568,13 @@ export function ClipsView() {
       }));
       setBannerMessage(`Reset boundaries for "${updated.title_hint}" to original recommendation.`);
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Failed to reset clip boundaries.",
-      );
+      setActionError(err instanceof Error ? err.message : "Failed to reset clip boundaries.");
     } finally {
       setSavingClipId(null);
     }
   }
 
-  async function handleReviewDecision(
-    clip: ApiClipCandidate,
-    decision: ApiClipReviewStatus,
-  ) {
+  async function handleReviewDecision(clip: ApiClipCandidate, decision: ApiClipReviewStatus) {
     if (!selectedVideoId) {
       return;
     }
@@ -635,7 +632,10 @@ export function ClipsView() {
 
       <div className="grid w-full gap-3 sm:grid-cols-2 lg:w-[32rem]">
         <div>
-          <label htmlFor={projectSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+          <label
+            htmlFor={projectSelectId}
+            className="mb-1.5 block text-xs font-medium text-zinc-300"
+          >
             Project
           </label>
           <select
@@ -796,12 +796,7 @@ export function ClipsView() {
         <SuccessBanner
           message={bannerMessage}
           action={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setBannerMessage(null)}
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={() => setBannerMessage(null)}>
               Dismiss
             </Button>
           }
@@ -913,9 +908,9 @@ export function ClipsView() {
                 </div>
                 {usageSummary ? (
                   <span className="font-mono text-[11px] text-zinc-400">
-                    {usageSummary.total_input_tokens} in / {usageSummary.total_output_tokens} out · $
-                    {formatCostUsd(usageSummary.total_estimated_cost_usd)} ({usageSummary.call_count}{" "}
-                    calls)
+                    {usageSummary.total_input_tokens} in / {usageSummary.total_output_tokens} out ·
+                    ${formatCostUsd(usageSummary.total_estimated_cost_usd)} (
+                    {usageSummary.call_count} calls)
                   </span>
                 ) : null}
               </div>
@@ -1020,11 +1015,7 @@ export function ClipsView() {
           retryLabel="Retry"
         />
       ) : isLoadingClips && !clipList ? (
-        <LoadingState
-          variant="skeleton"
-          rows={4}
-          label="Loading ranked clip candidates..."
-        />
+        <LoadingState variant="skeleton" rows={4} label="Loading ranked clip candidates..." />
       ) : isRunActive ? (
         <LoadingState
           variant="spinner"
@@ -1215,7 +1206,9 @@ export function ClipsView() {
                     <p className="text-sm font-medium text-sky-200">
                       &ldquo;{clip.opening_hook_excerpt}&rdquo;
                     </p>
-                    <p className="text-xs leading-relaxed text-zinc-300">{clip.transcript_excerpt}</p>
+                    <p className="text-xs leading-relaxed text-zinc-300">
+                      {clip.transcript_excerpt}
+                    </p>
                   </div>
 
                   {/* Narrative Structure Markers */}

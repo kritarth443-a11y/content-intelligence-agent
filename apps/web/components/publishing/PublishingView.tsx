@@ -455,8 +455,7 @@ export function PublishingView({
 
   function requestRegenerate(target: "all" | ApiPublishingSectionKey) {
     const edited = new Set([...(pkg?.user_edited_sections ?? []), ...dirtySections]);
-    const wouldOverwrite =
-      target === "all" ? edited.size > 0 : edited.has(target);
+    const wouldOverwrite = target === "all" ? edited.size > 0 : edited.has(target);
     if (wouldOverwrite) {
       setPendingRegenTarget(target);
       return;
@@ -708,11 +707,7 @@ export function PublishingView({
   if (previewState === "loading") {
     return (
       <div className="space-y-6">
-        <LoadingState
-          variant="skeleton"
-          rows={4}
-          label="Loading Publishing Studio..."
-        />
+        <LoadingState variant="skeleton" rows={4} label="Loading Publishing Studio..." />
       </div>
     );
   }
@@ -746,7 +741,8 @@ export function PublishingView({
     );
   }
 
-  const claimFlags = pkg?.unsupported_claim_flags ?? draftDescription?.unsupported_claim_flags ?? [];
+  const claimFlags =
+    pkg?.unsupported_claim_flags ?? draftDescription?.unsupported_claim_flags ?? [];
   const hasUnsavedChanges = dirtySections.size > 0;
   const requiresWarningAck =
     claimFlags.length > 0 && !acknowledgeWarnings && pkg?.approval_status !== "approved";
@@ -780,7 +776,10 @@ export function PublishingView({
 
         <div className="grid w-full gap-3 sm:grid-cols-3 lg:w-[44rem]">
           <div>
-            <label htmlFor={projectSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label
+              htmlFor={projectSelectId}
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
               Project
             </label>
             <select
@@ -807,7 +806,10 @@ export function PublishingView({
           </div>
 
           <div>
-            <label htmlFor={videoSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label
+              htmlFor={videoSelectId}
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
               Video
             </label>
             <select
@@ -834,7 +836,10 @@ export function PublishingView({
           </div>
 
           <div>
-            <label htmlFor={clipSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label
+              htmlFor={clipSelectId}
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
               Approved Clip
             </label>
             <select
@@ -871,7 +876,8 @@ export function PublishingView({
         {selectedProjectId ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-zinc-400">
-              Approved project packages: <strong className="text-zinc-100">{projectApprovedCount}</strong>
+              Approved project packages:{" "}
+              <strong className="text-zinc-100">{projectApprovedCount}</strong>
             </span>
             <Button
               type="button"
@@ -896,10 +902,7 @@ export function PublishingView({
       </div>
 
       {bannerMessage ? (
-        <SuccessBanner
-          message={bannerMessage}
-          onDismiss={() => setBannerMessage(null)}
-        />
+        <SuccessBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />
       ) : null}
 
       {actionError ? (
@@ -925,7 +928,10 @@ export function PublishingView({
           title="Clip approval required before publishing"
           description={`Clip "${initialRequestedUnapprovedClip.title_hint}" currently has status '${initialRequestedUnapprovedClip.review_status}'. Approve the clip in Clip Candidates before generating publishing copy.`}
           action={
-            <ButtonLink href={`/clips?project=${encodeURIComponent(selectedProjectId)}`} variant="primary">
+            <ButtonLink
+              href={`/clips?project=${encodeURIComponent(selectedProjectId)}`}
+              variant="primary"
+            >
               Back to Clips Review
             </ButtonLink>
           }
@@ -936,7 +942,11 @@ export function PublishingView({
           description="Approve at least one clip candidate on the Clips page before generating hooks, titles, captions, descriptions, hashtags, and CTAs."
           action={
             <ButtonLink
-              href={selectedProjectId ? `/clips?project=${encodeURIComponent(selectedProjectId)}` : "/clips"}
+              href={
+                selectedProjectId
+                  ? `/clips?project=${encodeURIComponent(selectedProjectId)}`
+                  : "/clips"
+              }
               variant="primary"
             >
               Review Clip Candidates
@@ -950,9 +960,7 @@ export function PublishingView({
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <CardTitle>
-                    Selected Approved Clip: {selectedClip.title_hint}
-                  </CardTitle>
+                  <CardTitle>Selected Approved Clip: {selectedClip.title_hint}</CardTitle>
                   <CardDescription>
                     Window {formatTimestampMs(selectedClip.start_ms)} –{" "}
                     {formatTimestampMs(selectedClip.end_ms)} (
@@ -986,7 +994,10 @@ export function PublishingView({
             <CardContent className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label htmlFor={purposeSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  <label
+                    htmlFor={purposeSelectId}
+                    className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  >
                     Video Purpose
                   </label>
                   <select
@@ -1006,7 +1017,10 @@ export function PublishingView({
                 </div>
 
                 <div>
-                  <label htmlFor={toneSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  <label
+                    htmlFor={toneSelectId}
+                    className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  >
                     Tone
                   </label>
                   <select
@@ -1430,7 +1444,10 @@ export function PublishingView({
                             variant="ghost"
                             size="sm"
                             onClick={() =>
-                              void handleCopyText(`${meta?.label ?? title.platform} title`, title.text)
+                              void handleCopyText(
+                                `${meta?.label ?? title.platform} title`,
+                                title.text,
+                              )
                             }
                           >
                             Copy
@@ -1586,7 +1603,10 @@ export function PublishingView({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() =>
-                                    void handleCopyText(`${meta?.label ?? platKey} caption`, item.text)
+                                    void handleCopyText(
+                                      `${meta?.label ?? platKey} caption`,
+                                      item.text,
+                                    )
                                   }
                                 >
                                   Copy
@@ -1779,7 +1799,12 @@ export function PublishingView({
                           }}
                         />
                       </div>
-                      <Button type="button" variant="secondary" size="md" onClick={handleAddHashtag}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        onClick={handleAddHashtag}
+                      >
                         Add Tag
                       </Button>
                     </div>
@@ -1925,9 +1950,7 @@ export function PublishingView({
                   </div>
                   {rev.note ? <p className="text-zinc-300">{rev.note}</p> : null}
                   {rev.changed_sections.length > 0 ? (
-                    <p className="text-zinc-400">
-                      Sections: {rev.changed_sections.join(", ")}
-                    </p>
+                    <p className="text-zinc-400">Sections: {rev.changed_sections.join(", ")}</p>
                   ) : null}
                 </div>
                 <Button

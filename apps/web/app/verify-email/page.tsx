@@ -97,11 +97,7 @@ function VerifyEmailInner() {
           ) : (
             <>
               {errorMessage ? (
-                <Notification
-                  variant="error"
-                  title="Verification error"
-                  message={errorMessage}
-                />
+                <Notification variant="error" title="Verification error" message={errorMessage} />
               ) : null}
               <Input
                 label="Verification token"

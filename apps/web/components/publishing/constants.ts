@@ -185,11 +185,7 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function triggerBlobDownload(
-  content: string,
-  filename: string,
-  mediaType: string,
-): void {
+export function triggerBlobDownload(content: string, filename: string, mediaType: string): void {
   if (typeof document === "undefined" || typeof URL === "undefined") {
     return;
   }
@@ -237,15 +233,8 @@ export function buildFullBundleCopyText(params: {
     lines.push("DESCRIPTION:", params.description.text, "");
   }
   if (params.hashtags) {
-    lines.push(
-      "HASHTAGS:",
-      params.hashtags.tags.map((item) => item.tag).join(" "),
-      "",
-    );
+    lines.push("HASHTAGS:", params.hashtags.tags.map((item) => item.tag).join(" "), "");
   }
-  lines.push(
-    "CTAS:",
-    ...params.ctas.map((c) => `- [${c.cta_type}] ${c.text}`),
-  );
+  lines.push("CTAS:", ...params.ctas.map((c) => `- [${c.cta_type}] ${c.text}`));
   return lines.join("\n").trim();
 }

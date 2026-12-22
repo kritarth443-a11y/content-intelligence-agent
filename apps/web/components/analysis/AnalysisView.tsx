@@ -519,9 +519,7 @@ export function AnalysisView() {
       setOffset(0);
       await fetchTranscript();
     } catch (err) {
-      setActionNotice(
-        err instanceof Error ? err.message : "Failed to trigger transcription job.",
-      );
+      setActionNotice(err instanceof Error ? err.message : "Failed to trigger transcription job.");
     } finally {
       setIsTriggeringTranscript(false);
     }
@@ -630,10 +628,7 @@ export function AnalysisView() {
     }
   }
 
-  async function handleJumpTimestamp(
-    startMs: number,
-    citedSegmentIds: ReadonlyArray<string> = [],
-  ) {
+  async function handleJumpTimestamp(startMs: number, citedSegmentIds: ReadonlyArray<string> = []) {
     setActiveTimestampMs(startMs);
     setHighlightedSegmentIds(citedSegmentIds);
     const label = formatTimestampMs(startMs);
@@ -667,7 +662,10 @@ export function AnalysisView() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="w-full sm:w-64">
-          <label htmlFor={projectSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+          <label
+            htmlFor={projectSelectId}
+            className="mb-1.5 block text-xs font-medium text-zinc-300"
+          >
             Project
           </label>
           <select
@@ -790,7 +788,11 @@ export function AnalysisView() {
       ) : null}
 
       {actionNotice ? (
-        <Notification variant="info" message={actionNotice} onDismiss={() => setActionNotice(null)} />
+        <Notification
+          variant="info"
+          message={actionNotice}
+          onDismiss={() => setActionNotice(null)}
+        />
       ) : null}
 
       {/* Phase 6 Live Content Intelligence Section */}
@@ -895,7 +897,9 @@ export function AnalysisView() {
                     disabled={isTriggeringAnalysis}
                     onClick={() => void handleStartAnalysis(false)}
                   >
-                    {isTriggeringAnalysis ? "Queueing Analysis..." : "Generate Content Intelligence"}
+                    {isTriggeringAnalysis
+                      ? "Queueing Analysis..."
+                      : "Generate Content Intelligence"}
                   </Button>
                 ) : undefined
               }
@@ -983,7 +987,9 @@ export function AnalysisView() {
               {/* Main Topics & Key Moments */}
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="space-y-3">
-                  <h3 className="text-sm font-semibold text-zinc-100">Main Topics &amp; Subtopics</h3>
+                  <h3 className="text-sm font-semibold text-zinc-100">
+                    Main Topics &amp; Subtopics
+                  </h3>
                   {analysis.topics.length > 0 ? (
                     <ul className="space-y-3">
                       {analysis.topics.map((topic) => (
@@ -1081,7 +1087,9 @@ export function AnalysisView() {
                               {Math.round(moment.confidence * 100)}% conf
                             </span>
                           </div>
-                          <h4 className="mt-2 text-sm font-semibold text-zinc-100">{moment.title}</h4>
+                          <h4 className="mt-2 text-sm font-semibold text-zinc-100">
+                            {moment.title}
+                          </h4>
                           <p className="mt-1 text-xs text-zinc-300">{moment.why_it_matters}</p>
                           <p className="mt-1.5 font-mono text-[11px] text-zinc-400">
                             Evidence: &ldquo;{moment.evidence.verbatim_excerpt}&rdquo;
@@ -1109,8 +1117,7 @@ export function AnalysisView() {
                 ) : (
                   <ul className="space-y-3">
                     {analysis.repeated_sections.map((rep) => {
-                      const decision =
-                        analysis.human_review_state[rep.id]?.decision ?? "pending";
+                      const decision = analysis.human_review_state[rep.id]?.decision ?? "pending";
                       return (
                         <li
                           key={rep.id}
@@ -1193,8 +1200,7 @@ export function AnalysisView() {
                     })}
 
                     {analysis.unnecessary_sections.map((item) => {
-                      const decision =
-                        analysis.human_review_state[item.id]?.decision ?? "pending";
+                      const decision = analysis.human_review_state[item.id]?.decision ?? "pending";
                       return (
                         <li
                           key={item.id}
@@ -1475,9 +1481,7 @@ export function AnalysisView() {
                 </div>
 
                 {transcript.warnings.length > 0 ? (
-                  <p className="mt-2 text-amber-300">
-                    Warnings: {transcript.warnings.join(", ")}
-                  </p>
+                  <p className="mt-2 text-amber-300">Warnings: {transcript.warnings.join(", ")}</p>
                 ) : null}
                 {transcript.limitation_note ? (
                   <p className="mt-1.5 text-zinc-400">Note: {transcript.limitation_note}</p>
@@ -1579,8 +1583,8 @@ export function AnalysisView() {
                   description={
                     trimmedQuery
                       ? `No spoken segments contained "${trimmedQuery}".`
-                      : transcript.limitation_note ??
-                        "The audio track yielded no speech segments."
+                      : (transcript.limitation_note ??
+                        "The audio track yielded no speech segments.")
                   }
                   action={
                     trimmedQuery ? (

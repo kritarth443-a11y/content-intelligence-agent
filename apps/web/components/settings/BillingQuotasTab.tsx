@@ -147,9 +147,7 @@ export function BillingQuotasTab() {
       setBillingMessage("Billing portal session opened.");
     } catch (err) {
       setBillingMessage(
-        err instanceof ApiClientError
-          ? err.message
-          : "Billing portal is not configured yet.",
+        err instanceof ApiClientError ? err.message : "Billing portal is not configured yet.",
       );
     } finally {
       setInvokingBilling(false);
@@ -174,9 +172,7 @@ export function BillingQuotasTab() {
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle as="h2">
-                Monthly Usage &amp; Quotas ({usage.period_key})
-              </CardTitle>
+              <CardTitle as="h2">Monthly Usage &amp; Quotas ({usage.period_key})</CardTitle>
               <CardDescription>
                 Current plan: <span className="font-semibold text-zinc-100">{usage.plan.name}</span>{" "}
                 · Status: <span className="font-mono">{usage.subscription_status}</span> · Provider:{" "}
@@ -244,8 +240,7 @@ export function BillingQuotasTab() {
                 limitLabel={`$${Number(usage.plan.max_monthly_llm_cost_usd).toFixed(2)}`}
                 ratio={
                   Number(usage.plan.max_monthly_llm_cost_usd) > 0
-                    ? Number(usage.llm_cost_usd_used) /
-                      Number(usage.plan.max_monthly_llm_cost_usd)
+                    ? Number(usage.llm_cost_usd_used) / Number(usage.plan.max_monthly_llm_cost_usd)
                     : 0
                 }
               />

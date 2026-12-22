@@ -217,9 +217,7 @@ describe("AppShell navigation and layout", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(within(dialog).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(/Role: owner · Isolated tenant storage/i),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Role: owner · Isolated tenant storage/i)).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

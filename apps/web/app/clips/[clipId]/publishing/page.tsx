@@ -15,7 +15,10 @@ function sanitizeToken(rawValue: string | undefined): string {
   } catch {
     decoded = rawValue;
   }
-  return decoded.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 64);
+  return decoded
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, 64);
 }
 
 export default async function ClipPublishingPage({

@@ -48,7 +48,10 @@ const CATEGORY_OPTIONS: ReadonlyArray<{ value: "all" | StyleActionCategory; labe
   { value: "cta_placement", label: "CTA" },
 ];
 
-const SEVERITY_BADGES: Record<"on_target" | "minor_gap" | "major_gap", { label: string; cls: string }> = {
+const SEVERITY_BADGES: Record<
+  "on_target" | "minor_gap" | "major_gap",
+  { label: string; cls: string }
+> = {
   on_target: {
     label: "On Target",
     cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
@@ -69,11 +72,7 @@ export interface CoachingTabProps {
   initialVideoId?: string;
 }
 
-export function CoachingTab({
-  blueprints,
-  initialProjectId,
-  initialVideoId,
-}: CoachingTabProps) {
+export function CoachingTab({ blueprints, initialProjectId, initialVideoId }: CoachingTabProps) {
   const authCtx = useOptionalAuth();
   const auth = authCtx?.auth ?? null;
   const canTrigger = !auth || authCtx?.hasPermission("job.trigger");
@@ -261,17 +260,17 @@ export function CoachingTab({
       ? activeReport.user_video_metrics.recoverable_dead_air_sec
       : 0;
 
-  const filteredActions: ApiStyleCoachingAction[] = (activeReport?.timestamped_actions ?? []).filter(
-    (act) => {
-      if (categoryFilter !== "all" && act.category !== categoryFilter) {
-        return false;
-      }
-      if (priorityFilter !== "all" && act.priority !== priorityFilter) {
-        return false;
-      }
-      return true;
-    },
-  );
+  const filteredActions: ApiStyleCoachingAction[] = (
+    activeReport?.timestamped_actions ?? []
+  ).filter((act) => {
+    if (categoryFilter !== "all" && act.category !== categoryFilter) {
+      return false;
+    }
+    if (priorityFilter !== "all" && act.priority !== priorityFilter) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -286,7 +285,8 @@ export function CoachingTab({
         <CardHeader>
           <CardTitle as="h2">Compare Your Video Against a Blueprint</CardTitle>
           <CardDescription>
-            Select a processed project video with a completed transcript and a ready Style Blueprint.
+            Select a processed project video with a completed transcript and a ready Style
+            Blueprint.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -380,9 +380,7 @@ export function CoachingTab({
                 Run Style Gap Analysis
               </Button>
             ) : (
-              <p className="text-xs text-zinc-400">
-                Viewer role cannot launch new coaching runs.
-              </p>
+              <p className="text-xs text-zinc-400">Viewer role cannot launch new coaching runs.</p>
             )}
 
             {selectedProjectId ? (

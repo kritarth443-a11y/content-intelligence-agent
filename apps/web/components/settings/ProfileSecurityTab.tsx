@@ -127,9 +127,7 @@ export function ProfileSecurityTab() {
       await authCtx?.refreshAuth();
       setProfileSuccess("Profile updated.");
     } catch (err) {
-      setProfileError(
-        err instanceof ApiClientError ? err.message : "Unable to update profile.",
-      );
+      setProfileError(err instanceof ApiClientError ? err.message : "Unable to update profile.");
     } finally {
       setProfileSaving(false);
     }
@@ -172,9 +170,7 @@ export function ProfileSecurityTab() {
       setPasswordSuccess(res.message);
       await loadSessions();
     } catch (err) {
-      setPasswordError(
-        err instanceof ApiClientError ? err.message : "Unable to change password.",
-      );
+      setPasswordError(err instanceof ApiClientError ? err.message : "Unable to change password.");
     } finally {
       setPasswordSaving(false);
     }
@@ -187,9 +183,7 @@ export function ProfileSecurityTab() {
       await revokeAuthSession(sessionId);
       await loadSessions();
     } catch (err) {
-      setSessionsError(
-        err instanceof ApiClientError ? err.message : "Unable to revoke session.",
-      );
+      setSessionsError(err instanceof ApiClientError ? err.message : "Unable to revoke session.");
     } finally {
       setRevokingId(null);
     }
@@ -271,7 +265,9 @@ export function ProfileSecurityTab() {
         />
       ) : null}
 
-      {verifyMsg ? <SuccessBanner message={verifyMsg} onDismiss={() => setVerifyMsg(null)} /> : null}
+      {verifyMsg ? (
+        <SuccessBanner message={verifyMsg} onDismiss={() => setVerifyMsg(null)} />
+      ) : null}
 
       <form onSubmit={handleProfileSubmit} noValidate>
         <Card>
@@ -332,10 +328,7 @@ export function ProfileSecurityTab() {
           </CardHeader>
           <CardContent className="space-y-4">
             {passwordSuccess ? (
-              <SuccessBanner
-                message={passwordSuccess}
-                onDismiss={() => setPasswordSuccess(null)}
-              />
+              <SuccessBanner message={passwordSuccess} onDismiss={() => setPasswordSuccess(null)} />
             ) : null}
             {passwordError ? (
               <Notification

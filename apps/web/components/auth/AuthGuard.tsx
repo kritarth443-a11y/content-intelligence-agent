@@ -3,7 +3,16 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
-import { ButtonLink, Card, CardContent, CardDescription, CardHeader, CardTitle, LoadingState, Notification } from "@/components/ui";
+import {
+  ButtonLink,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  LoadingState,
+  Notification,
+} from "@/components/ui";
 import { sanitizeNextRedirect } from "@/lib/api-client";
 import { isPublicAuthRoute } from "@/lib/navigation";
 
@@ -49,11 +58,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
         </CardHeader>
         <CardContent className="space-y-4">
           {error ? (
-            <Notification
-              variant="warning"
-              title="Session check unavailable"
-              message={error}
-            />
+            <Notification variant="warning" title="Session check unavailable" message={error} />
           ) : null}
           <div className="flex flex-wrap gap-3">
             <ButtonLink href={loginHref} variant="primary">

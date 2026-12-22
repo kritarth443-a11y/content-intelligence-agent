@@ -132,9 +132,7 @@ export function WorkspaceMembersTab() {
       setActionSuccess("Workspace name updated.");
       await loadWorkspaceData();
     } catch (err) {
-      setActionError(
-        err instanceof ApiClientError ? err.message : "Unable to rename workspace.",
-      );
+      setActionError(err instanceof ApiClientError ? err.message : "Unable to rename workspace.");
     } finally {
       setRenaming(false);
     }
@@ -151,9 +149,7 @@ export function WorkspaceMembersTab() {
       setActionSuccess("Member role updated.");
       await loadWorkspaceData();
     } catch (err) {
-      setActionError(
-        err instanceof ApiClientError ? err.message : "Unable to update member role.",
-      );
+      setActionError(err instanceof ApiClientError ? err.message : "Unable to update member role.");
     }
   }
 
@@ -189,9 +185,7 @@ export function WorkspaceMembersTab() {
       setActionSuccess("Invitation sent.");
       await loadWorkspaceData();
     } catch (err) {
-      setActionError(
-        err instanceof ApiClientError ? err.message : "Unable to create invitation.",
-      );
+      setActionError(err instanceof ApiClientError ? err.message : "Unable to create invitation.");
     } finally {
       setInviting(false);
     }
@@ -208,9 +202,7 @@ export function WorkspaceMembersTab() {
       setActionSuccess("Invitation revoked.");
       await loadWorkspaceData();
     } catch (err) {
-      setActionError(
-        err instanceof ApiClientError ? err.message : "Unable to revoke invitation.",
-      );
+      setActionError(err instanceof ApiClientError ? err.message : "Unable to revoke invitation.");
     }
   }
 
@@ -370,7 +362,10 @@ export function WorkspaceMembersTab() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
-            <form onSubmit={handleInviteSubmit} className="grid gap-3 md:grid-cols-[1fr_10rem_auto]">
+            <form
+              onSubmit={handleInviteSubmit}
+              className="grid gap-3 md:grid-cols-[1fr_10rem_auto]"
+            >
               <Input
                 label="Email address"
                 type="email"
@@ -380,7 +375,10 @@ export function WorkspaceMembersTab() {
                 required
               />
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-zinc-200" htmlFor="invite-role">
+                <label
+                  className="mb-1.5 block text-sm font-medium text-zinc-200"
+                  htmlFor="invite-role"
+                >
                   Role
                 </label>
                 <select
@@ -442,7 +440,8 @@ export function WorkspaceMembersTab() {
           <CardHeader>
             <CardTitle as="h2">Security Audit Log</CardTitle>
             <CardDescription>
-              Recent authentication, membership, role, and ownership audit events for this workspace.
+              Recent authentication, membership, role, and ownership audit events for this
+              workspace.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -451,7 +450,10 @@ export function WorkspaceMembersTab() {
             ) : (
               <ul className="divide-y divide-zinc-800 text-xs">
                 {auditLogs.map((entry) => (
-                  <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <li
+                    key={entry.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                  >
                     <div>
                       <span className="font-mono font-semibold text-sky-300">{entry.action}</span>
                       <span className="ml-2 text-zinc-400">

@@ -54,10 +54,7 @@ type StepVisualState = "done" | "active" | "failed" | "upcoming";
 
 function isPipelineActive(status: string | null | undefined): boolean {
   return (
-    status === "uploaded" ||
-    status === "queued" ||
-    status === "processing" ||
-    status === "retrying"
+    status === "uploaded" || status === "queued" || status === "processing" || status === "retrying"
   );
 }
 
@@ -649,8 +646,8 @@ export function ProjectDetailsView({ projectId, initialJobId }: ProjectDetailsVi
             </div>
           ) : job?.stage ? (
             <p className="mt-4 text-xs text-zinc-400">
-              Current stage: <span className="font-mono text-zinc-200">{job.stage}</span> ·{" "}
-              Attempt {job.attempt} of {job.max_attempts}
+              Current stage: <span className="font-mono text-zinc-200">{job.stage}</span> · Attempt{" "}
+              {job.attempt} of {job.max_attempts}
             </p>
           ) : primaryVideo?.error_message ? (
             <div className="mt-4">

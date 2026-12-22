@@ -112,14 +112,26 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
       const url = String(input);
       if (url.includes("/api/v1/auth/me")) {
         return new Response(
-          JSON.stringify({ error: { code: "authentication_required", message: "Sign in required." } }),
+          JSON.stringify({
+            error: { code: "authentication_required", message: "Sign in required." },
+          }),
           { status: 401, headers: { "Content-Type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ status: "ok", service: "api", version: "0.1.0", environment: "test", timestamp: "", dependencies: {} }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          status: "ok",
+          service: "api",
+          version: "0.1.0",
+          environment: "test",
+          timestamp: "",
+          dependencies: {},
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     });
 
     render(
@@ -155,10 +167,20 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ status: "ok", service: "api", version: "0.1.0", environment: "test", timestamp: "", dependencies: {} }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          status: "ok",
+          service: "api",
+          version: "0.1.0",
+          environment: "test",
+          timestamp: "",
+          dependencies: {},
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     });
 
     render(
@@ -214,8 +236,6 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
     fireEvent.change(screen.getByLabelText(/^Password/i), { target: { value: "short" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
 
-    expect(
-      screen.getByText(/Password must be at least 10 characters/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Password must be at least 10 characters/i)).toBeInTheDocument();
   });
 });

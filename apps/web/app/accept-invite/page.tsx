@@ -54,9 +54,7 @@ function AcceptInviteInner() {
       router.replace("/dashboard");
     } catch (err) {
       setErrorMessage(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to accept workspace invitation.",
+        err instanceof ApiClientError ? err.message : "Unable to accept workspace invitation.",
       );
     } finally {
       setSubmitting(false);
@@ -92,10 +90,7 @@ function AcceptInviteInner() {
                 accepting this workspace invitation.
               </p>
               <div className="flex flex-wrap gap-2">
-                <ButtonLink
-                  href={`/login?next=${encodeURIComponent(nextUrl)}`}
-                  variant="primary"
-                >
+                <ButtonLink href={`/login?next=${encodeURIComponent(nextUrl)}`} variant="primary">
                   Sign In to Accept
                 </ButtonLink>
                 <ButtonLink

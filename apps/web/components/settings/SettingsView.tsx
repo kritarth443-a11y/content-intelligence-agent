@@ -23,10 +23,7 @@ import {
   LoadingState,
   SuccessBanner,
 } from "@/components/ui";
-import {
-  DEV_FIXTURE_DEFAULT_SETTINGS,
-  DEV_FIXTURE_WORKSPACE_PROFILE,
-} from "@/lib/dev-fixtures";
+import { DEV_FIXTURE_DEFAULT_SETTINGS, DEV_FIXTURE_WORKSPACE_PROFILE } from "@/lib/dev-fixtures";
 import type {
   AspectRatioOption,
   SubtitlePosition,
@@ -180,8 +177,8 @@ export function SettingsView() {
         Workspace Settings
       </h1>
       <p className="mt-1 text-sm text-zinc-400">
-        Manage your profile, security sessions, workspace team access, plan quotas, and default
-        clip formatting presets.
+        Manage your profile, security sessions, workspace team access, plan quotas, and default clip
+        formatting presets.
       </p>
     </div>
   );

@@ -16,13 +16,13 @@ function sanitizeToken(rawValue: string | undefined): string {
     decoded = rawValue;
   }
 
-  return decoded.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 64);
+  return decoded
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, 64);
 }
 
-export default async function ProjectDetailPage({
-  params,
-  searchParams,
-}: ProjectDetailPageProps) {
+export default async function ProjectDetailPage({ params, searchParams }: ProjectDetailPageProps) {
   const { projectId } = await params;
   const resolvedSearch = searchParams ? await searchParams : undefined;
   const safeProjectId = sanitizeToken(projectId) || "unknown-project";

@@ -120,7 +120,9 @@ export function CostManagementPanel() {
       {savedBanner ? (
         <SuccessBanner message={savedBanner} onDismiss={() => setSavedBanner(null)} />
       ) : null}
-      {errorMsg ? <Notification variant="error" title="Cost telemetry error" message={errorMsg} /> : null}
+      {errorMsg ? (
+        <Notification variant="error" title="Cost telemetry error" message={errorMsg} />
+      ) : null}
 
       {summary?.soft_cap_warning ? (
         <Notification
@@ -133,9 +135,12 @@ export function CostManagementPanel() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle as="h2">Cost Breakdown ({summary?.billing_period ?? "Current Month"})</CardTitle>
+            <CardTitle as="h2">
+              Cost Breakdown ({summary?.billing_period ?? "Current Month"})
+            </CardTitle>
             <CardDescription>
-              Estimated spend across LLM intelligence, transcription, FFmpeg compute, exports, and storage.
+              Estimated spend across LLM intelligence, transcription, FFmpeg compute, exports, and
+              storage.
             </CardDescription>
           </div>
           <a

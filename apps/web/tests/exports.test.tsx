@@ -238,8 +238,20 @@ function mockExportStudioFetch({
         clip_duration_ms: 15000,
         source_transcript_id: "tr-1",
         cues: [
-          { id: "cue-1", start_ms: 0, end_ms: 4000, text: "Always isolate deterministic stages.", speaker: "Host" },
-          { id: "cue-2", start_ms: 4500, end_ms: 9000, text: "Verify output streams before publish.", speaker: "Host" },
+          {
+            id: "cue-1",
+            start_ms: 0,
+            end_ms: 4000,
+            text: "Always isolate deterministic stages.",
+            speaker: "Host",
+          },
+          {
+            id: "cue-2",
+            start_ms: 4500,
+            end_ms: 9000,
+            text: "Verify output streams before publish.",
+            speaker: "Host",
+          },
         ],
         original_cues_available: true,
         is_edited: false,
@@ -347,7 +359,11 @@ describe("ExportStudioView", () => {
 
     render(
       <DevPreviewProvider>
-        <ExportStudioView initialProjectId={PROJECT_ID} initialVideoId={VIDEO_ID} initialClipId={CLIP_ID} />
+        <ExportStudioView
+          initialProjectId={PROJECT_ID}
+          initialVideoId={VIDEO_ID}
+          initialClipId={CLIP_ID}
+        />
       </DevPreviewProvider>,
     );
 
@@ -371,7 +387,11 @@ describe("ExportStudioView", () => {
 
     render(
       <DevPreviewProvider>
-        <ExportStudioView initialProjectId={PROJECT_ID} initialVideoId={VIDEO_ID} initialClipId={CLIP_ID} />
+        <ExportStudioView
+          initialProjectId={PROJECT_ID}
+          initialVideoId={VIDEO_ID}
+          initialClipId={CLIP_ID}
+        />
       </DevPreviewProvider>,
     );
 
@@ -398,7 +418,11 @@ describe("ExportStudioView", () => {
 
     render(
       <DevPreviewProvider>
-        <ExportStudioView initialProjectId={PROJECT_ID} initialVideoId={VIDEO_ID} initialClipId={CLIP_ID} />
+        <ExportStudioView
+          initialProjectId={PROJECT_ID}
+          initialVideoId={VIDEO_ID}
+          initialClipId={CLIP_ID}
+        />
       </DevPreviewProvider>,
     );
 

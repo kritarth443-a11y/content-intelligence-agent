@@ -118,7 +118,9 @@ export function OpsHealthPanel() {
   return (
     <div className="space-y-6">
       {banner ? <SuccessBanner message={banner} onDismiss={() => setBanner(null)} /> : null}
-      {errorMsg ? <Notification variant="error" title="Operations error" message={errorMsg} /> : null}
+      {errorMsg ? (
+        <Notification variant="error" title="Operations error" message={errorMsg} />
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
@@ -156,7 +158,9 @@ export function OpsHealthPanel() {
                       <span className="font-semibold text-zinc-100">{chk.name}</span>
                       <span
                         className={
-                          chk.status === "ok" ? "font-mono text-emerald-300" : "font-mono text-rose-300"
+                          chk.status === "ok"
+                            ? "font-mono text-emerald-300"
+                            : "font-mono text-rose-300"
                         }
                       >
                         {chk.status}
@@ -175,12 +179,15 @@ export function OpsHealthPanel() {
         <CardHeader>
           <CardTitle as="h2">Dead-Letter Queue ({dlqJobs.length})</CardTitle>
           <CardDescription>
-            Failed worker tasks exceeding retry thresholds; replay or discard after root-cause inspection.
+            Failed worker tasks exceeding retry thresholds; replay or discard after root-cause
+            inspection.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {dlqJobs.length === 0 ? (
-            <p className="text-xs text-zinc-400">No dead-letter jobs recorded for this workspace.</p>
+            <p className="text-xs text-zinc-400">
+              No dead-letter jobs recorded for this workspace.
+            </p>
           ) : (
             dlqJobs.map((job) => (
               <div
@@ -225,7 +232,9 @@ export function OpsHealthPanel() {
       <Card>
         <CardHeader>
           <CardTitle as="h2">Submitted Feedback ({feedbackItems.length})</CardTitle>
-          <CardDescription>User-reported issues and quality notes scoped to this workspace.</CardDescription>
+          <CardDescription>
+            User-reported issues and quality notes scoped to this workspace.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {feedbackItems.length === 0 ? (

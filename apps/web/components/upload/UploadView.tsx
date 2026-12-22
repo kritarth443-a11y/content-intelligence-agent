@@ -70,13 +70,7 @@ function validateVideoFile(file: File): string | null {
 }
 
 type UploadPhase =
-  | "idle"
-  | "initiating"
-  | "uploading"
-  | "completing"
-  | "cancelled"
-  | "completed"
-  | "error";
+  "idle" | "initiating" | "uploading" | "completing" | "cancelled" | "completed" | "error";
 
 interface UploadErrorState {
   readonly title: string;
@@ -192,9 +186,7 @@ export function UploadView() {
   );
 
   const isBusy =
-    uploadStatus === "initiating" ||
-    uploadStatus === "uploading" ||
-    uploadStatus === "completing";
+    uploadStatus === "initiating" || uploadStatus === "uploading" || uploadStatus === "completing";
 
   function handleSelectFile(file: File | undefined) {
     if (!file) {

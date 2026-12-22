@@ -10,15 +10,10 @@ function StyleCoachRouteInner() {
   const projectId = searchParams.get("project") ?? undefined;
   const videoId = searchParams.get("video") ?? undefined;
   const tabParam = searchParams.get("tab");
-  const initialTab =
-    tabParam === "blueprints" || tabParam === "coaching" ? tabParam : undefined;
+  const initialTab = tabParam === "blueprints" || tabParam === "coaching" ? tabParam : undefined;
 
   return (
-    <StyleCoachView
-      initialProjectId={projectId}
-      initialVideoId={videoId}
-      initialTab={initialTab}
-    />
+    <StyleCoachView initialProjectId={projectId} initialVideoId={videoId} initialTab={initialTab} />
   );
 }
 

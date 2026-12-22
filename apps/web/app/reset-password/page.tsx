@@ -50,9 +50,7 @@ function ResetPasswordInner() {
       setNewPassword("");
     } catch (err) {
       setErrorMessage(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to reset password right now.",
+        err instanceof ApiClientError ? err.message : "Unable to reset password right now.",
       );
     } finally {
       setSubmitting(false);

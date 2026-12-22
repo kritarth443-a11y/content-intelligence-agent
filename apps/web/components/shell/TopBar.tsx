@@ -22,7 +22,10 @@ export interface TopBarProps {
   onOpenMobileMenu: () => void;
 }
 
-function getInitials(fullName: string | null | undefined, email: string | null | undefined): string {
+function getInitials(
+  fullName: string | null | undefined,
+  email: string | null | undefined,
+): string {
   const source = (fullName ?? "").trim();
   if (source.length > 0) {
     const parts = source.split(/\s+/).filter(Boolean);
@@ -61,13 +64,16 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           return;
         }
         setWorkspaceActionError(null);
-        void authCtx.switchWorkspace(ws.id).then(() => {
-          router.refresh();
-        }).catch((err) => {
-          setWorkspaceActionError(
-            err instanceof ApiClientError ? err.message : "Failed to switch workspace.",
-          );
-        });
+        void authCtx
+          .switchWorkspace(ws.id)
+          .then(() => {
+            router.refresh();
+          })
+          .catch((err) => {
+            setWorkspaceActionError(
+              err instanceof ApiClientError ? err.message : "Failed to switch workspace.",
+            );
+          });
       },
     })) ?? []),
     {
@@ -255,9 +261,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
                   aria-label="Workspace Switcher"
                   className="inline-flex h-9 max-w-[11rem] items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
                 >
-                  <span className="truncate">
-                    {activeWorkspace?.name ?? "Select Workspace"}
-                  </span>
+                  <span className="truncate">{activeWorkspace?.name ?? "Select Workspace"}</span>
                   {activeWorkspace ? (
                     <span className="hidden rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-sky-300 md:inline">
                       {activeWorkspace.role}
@@ -286,7 +290,12 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           ) : null}
 
           {canUpload ? (
-            <ButtonLink href="/upload" variant="primary" size="sm" className="hidden sm:inline-flex">
+            <ButtonLink
+              href="/upload"
+              variant="primary"
+              size="sm"
+              className="hidden sm:inline-flex"
+            >
               Upload Video
             </ButtonLink>
           ) : null}
