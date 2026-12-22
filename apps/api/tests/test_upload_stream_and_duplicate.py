@@ -40,7 +40,8 @@ class _FakeSession:
             return _ScalarResult(
                 Workspace(id=self.project.workspace_id, owner_id=self.project.owner_id, name="WS", slug="local-dev-workspace")
             )
-        if "FROM videos" in sql_text and "videos.sha256" in sql_text:
+        where_clause = sql_text.split("WHERE", 1)[1] if "WHERE" in sql_text else ""
+        if "FROM videos" in sql_text and "videos.sha256" in where_clause:
             return _ScalarResult(self.duplicate)
         if "FROM videos" in sql_text:
             return _ScalarResult(self.video)

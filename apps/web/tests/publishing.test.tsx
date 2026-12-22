@@ -237,30 +237,32 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
       if (url.includes("/clips/usage")) {
         return jsonResponse({ video_id: "vid-1", call_count: 0, total_input_tokens: 0, total_output_tokens: 0, total_estimated_cost_usd: "0", by_stage: [], records: [] });
       }
+      if (url.includes("/clips/status")) {
+        return jsonResponse({
+          clip_run_id: "run-1",
+          workspace_id: "ws-1",
+          project_id: "proj-1",
+          video_id: "vid-1",
+          transcript_id: "tr-1",
+          status: "completed",
+          provider: "fake",
+          model: "fake-clips-v1",
+          prompt_version: "p7-v1",
+          schema_version: "1.0.0",
+          source_mode: "analysis_plus_transcript",
+          target_min_duration_ms: 20000,
+          target_max_duration_ms: 60000,
+          max_candidates: 12,
+          candidate_count: 2,
+          suppressed_count: 0,
+          rubric_weights: {},
+          warnings: [],
+          created_at: "2026-12-22T00:00:00Z",
+          updated_at: "2026-12-22T00:00:00Z",
+        });
+      }
       if (url.includes("/clips")) {
         return jsonResponse({
-          run: {
-            clip_run_id: "run-1",
-            workspace_id: "ws-1",
-            project_id: "proj-1",
-            video_id: "vid-1",
-            transcript_id: "tr-1",
-            status: "completed",
-            provider: "fake",
-            model: "fake-clips-v1",
-            prompt_version: "p7-v1",
-            schema_version: "1.0.0",
-            source_mode: "analysis_plus_transcript",
-            target_min_duration_ms: 20000,
-            target_max_duration_ms: 60000,
-            max_candidates: 12,
-            candidate_count: 2,
-            suppressed_count: 0,
-            rubric_weights: {},
-            warnings: [],
-            created_at: "2026-12-22T00:00:00Z",
-            updated_at: "2026-12-22T00:00:00Z",
-          },
           total_active: 2,
           total_suppressed: 0,
           items: [

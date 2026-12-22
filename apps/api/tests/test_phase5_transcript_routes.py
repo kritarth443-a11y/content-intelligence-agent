@@ -126,8 +126,11 @@ class Phase5ApiUnitAndRouteTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from app.api.deps import get_transcript_service
+        from app.api.deps_auth import get_current_tenant
         from app.api.v1.router import api_v1_router
         from app.core.exceptions import register_exception_handlers
+        from app.domain.ingestion import WorkspaceRole
+        from app.domain.tenant import TenantContext
 
         now = datetime.now(timezone.utc)
         proj_id = uuid.uuid4()
@@ -194,6 +197,14 @@ class Phase5ApiUnitAndRouteTests(unittest.TestCase):
         register_exception_handlers(test_app)
         test_app.include_router(api_v1_router)
         test_app.dependency_overrides[get_transcript_service] = lambda: mock_service
+        test_app.dependency_overrides[get_current_tenant] = lambda: TenantContext(
+            user_id=uuid.uuid4(),
+            workspace_id=uuid.uuid4(),
+            role=WorkspaceRole.OWNER.value,
+            email="owner@example.com",
+            full_name="Owner User",
+            is_email_verified=True,
+        )
 
         client = TestClient(test_app)
 

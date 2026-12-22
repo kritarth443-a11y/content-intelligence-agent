@@ -227,7 +227,7 @@ describe("Step 3D ProjectDetailsView", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/projects/proj-poll")) {
-        const currentStatus = jobCalls >= 2 ? "completed" : "processing";
+        const currentStatus = jobCalls >= 1 ? "completed" : "processing";
         return jsonResponse({
           id: "proj-poll",
           workspace_id: "ws-1",
@@ -240,7 +240,7 @@ describe("Step 3D ProjectDetailsView", () => {
         });
       }
       if (url.endsWith("/api/v1/projects/proj-poll/videos")) {
-        const currentStatus = jobCalls >= 2 ? "completed" : "processing";
+        const currentStatus = jobCalls >= 1 ? "completed" : "processing";
         return jsonResponse({
           total: 1,
           items: [

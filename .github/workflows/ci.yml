@@ -29,7 +29,6 @@ jobs:
       - name: Run API Test Suite
         env:
           ENV: test
-          ALLOW_MOCK_PROVIDERS: "true"
         run: pytest -q --tb=short --junitxml=pytest-api.xml
       - name: Annotate API pytest failures
         if: failure()
