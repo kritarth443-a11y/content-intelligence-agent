@@ -12,6 +12,46 @@ import PublishingPage from "@/app/publishing/page";
 import SettingsPage from "@/app/settings/page";
 import UploadPage from "@/app/upload/page";
 import { AppShell } from "@/components/shell";
+import type { ApiAuthMe } from "@/lib/api-client";
+
+const MOCK_AUTH: ApiAuthMe = {
+  user: {
+    id: "user-1",
+    email: "alex@studio.example",
+    full_name: "Alex Rivera",
+    avatar_url: null,
+    timezone: "UTC",
+    is_active: true,
+    is_email_verified: true,
+    last_login_at: "2026-12-16T00:00:00Z",
+    created_at: "2026-12-16T00:00:00Z",
+  },
+  active_workspace: {
+    id: "ws-1",
+    name: "Creator Studio",
+    slug: "creator-studio",
+    role: "owner",
+    plan_code: "free",
+    is_personal: true,
+    owner_user_id: "user-1",
+    created_at: "2026-12-16T00:00:00Z",
+  },
+  role: "owner",
+  permissions: ["projects:read", "projects:write"],
+  workspaces: [
+    {
+      id: "ws-1",
+      name: "Creator Studio",
+      slug: "creator-studio",
+      role: "owner",
+      plan_code: "free",
+      is_personal: true,
+      owner_user_id: "user-1",
+      created_at: "2026-12-16T00:00:00Z",
+    },
+  ],
+  csrf_token: "csrf-route-test",
+};
 
 const { mockRedirect, getPathname, setPathname } = vi.hoisted(() => {
   let pathname = "/dashboard";
@@ -74,7 +114,7 @@ describe("Route pages", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthyResponse());
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <DashboardPage />
       </AppShell>,
     );
@@ -318,7 +358,7 @@ describe("Route pages", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Clip & Subtitle Defaults" })).toBeInTheDocument();
     expect(screen.getByText("Local Dev Workspace")).toBeInTheDocument();
-    expect(screen.getByText("Auth arrives in Phase 10")).toBeInTheDocument();
+    expect(screen.getByText("Multi-user cookie + CSRF (Phase 10)")).toBeInTheDocument();
     expect(screen.getByText("Backend Readiness")).toBeInTheDocument();
 
     await waitFor(() => {

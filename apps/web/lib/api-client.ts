@@ -282,16 +282,106 @@ function parseErrorPayload(rawText: string, status: number): ApiClientError {
   return new ApiClientError(`Request failed with status ${status}.`, status, null, null);
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = `${getApiBaseUrl()}${path}`;
-  const response = await fetch(url, {
+export function sanitizeNextRedirect(
+  rawNext: string | null | undefined,
+  fallback = "/dashboard",
+): string {
+  if (!rawNext) {
+    return fallback;
+  }
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return fallback;
+  }
+  if (trimmed.includes("://") || trimmed.includes("\\") || /[\r\n]/.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+let inMemoryCsrfToken: string | null = null;
+let inMemoryWorkspaceId: string | null = null;
+
+export function setApiCsrfToken(token: string | null): void {
+  inMemoryCsrfToken = token && token.trim().length > 0 ? token.trim() : null;
+}
+
+export function getApiCsrfToken(): string | null {
+  if (typeof document !== "undefined" && document.cookie) {
+    const cookies = document.cookie.split(";");
+    for (const cookie of cookies) {
+      const idx = cookie.indexOf("=");
+      if (idx === -1) {
+        continue;
+      }
+      const name = cookie.slice(0, idx).trim();
+      if (name === "cia_csrf") {
+        const value = decodeURIComponent(cookie.slice(idx + 1).trim());
+        if (value.length > 0) {
+          return value;
+        }
+      }
+    }
+  }
+  return inMemoryCsrfToken;
+}
+
+export function setApiWorkspaceId(workspaceId: string | null): void {
+  inMemoryWorkspaceId = workspaceId && workspaceId.trim().length > 0 ? workspaceId.trim() : null;
+}
+
+export function getApiWorkspaceId(): string | null {
+  return inMemoryWorkspaceId;
+}
+
+function buildAuthHeaders(method: string, extraHeaders?: HeadersInit): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (extraHeaders) {
+    const normalized = new Headers(extraHeaders);
+    normalized.forEach((value, key) => {
+      headers[key] = value;
+    });
+  }
+  if (inMemoryWorkspaceId && !headers["X-Workspace-Id"]) {
+    headers["X-Workspace-Id"] = inMemoryWorkspaceId;
+  }
+  if (!SAFE_HTTP_METHODS.has(method.toUpperCase())) {
+    const csrf = getApiCsrfToken();
+    if (csrf && !headers["X-CSRF-Token"]) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+  }
+  return headers;
+}
+
+async function apiFetch(pathOrUrl: string, init?: RequestInit): Promise<Response> {
+  const url = pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")
+    ? pathOrUrl
+    : `${getApiBaseUrl()}${pathOrUrl}`;
+  const method = (init?.method ?? "GET").toUpperCase();
+  const headers = buildAuthHeaders(method, init?.headers);
+  return fetch(url, {
     ...init,
+    method,
+    credentials: "include",
+    headers,
+    cache: "no-store",
+  });
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const isJsonBody = typeof init?.body === "string";
+  const response = await apiFetch(path, {
+    ...init,
+    method,
     headers: {
       Accept: "application/json",
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(isJsonBody ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },
-    cache: "no-store",
   });
 
   if (!response.ok) {
@@ -306,6 +396,7 @@ export async function fetchReadinessReport(signal?: AbortSignal): Promise<Readin
   const url = `${getApiBaseUrl()}/api/v1/health/ready`;
   const response = await fetch(url, {
     method: "GET",
+    credentials: "include",
     headers: { Accept: "application/json" },
     cache: "no-store",
     signal,
@@ -367,11 +458,9 @@ export async function getProject(projectId: string, signal?: AbortSignal): Promi
 }
 
 export async function deleteProject(projectId: string, signal?: AbortSignal): Promise<void> {
-  const url = `${getApiBaseUrl()}/api/v1/projects/${encodeURIComponent(projectId)}`;
-  const response = await fetch(url, {
+  const response = await apiFetch(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
     method: "DELETE",
     headers: { Accept: "application/json" },
-    cache: "no-store",
     signal,
   });
   if (!response.ok) {
@@ -432,7 +521,15 @@ export function streamUpload(
     options?.signal?.addEventListener("abort", handleAbort, { once: true });
 
     xhr.open("PUT", url);
+    xhr.withCredentials = true;
     xhr.setRequestHeader("Accept", "application/json");
+    const csrf = getApiCsrfToken();
+    if (csrf) {
+      xhr.setRequestHeader("X-CSRF-Token", csrf);
+    }
+    if (inMemoryWorkspaceId) {
+      xhr.setRequestHeader("X-Workspace-Id", inMemoryWorkspaceId);
+    }
     if (file.type) {
       xhr.setRequestHeader("Content-Type", file.type);
     }
@@ -618,9 +715,8 @@ export async function downloadTranscriptExport(
   signal?: AbortSignal,
 ): Promise<{ content: string; filename: string; contentType: string }> {
   const url = buildTranscriptExportUrl(videoId, format);
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method: "GET",
-    cache: "no-store",
     signal,
   });
   if (!response.ok) {
@@ -1542,7 +1638,7 @@ export async function exportClipPublishingText(
   signal?: AbortSignal,
 ): Promise<ApiPublishingExportFile> {
   const url = getClipPublishingExportUrl(clipId, format);
-  const response = await fetch(url, { method: "GET", cache: "no-store", signal });
+  const response = await apiFetch(url, { method: "GET", signal });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw parseErrorPayload(text, response.status);
@@ -1563,7 +1659,7 @@ export async function exportProjectPublishingBundleText(
   signal?: AbortSignal,
 ): Promise<ApiPublishingExportFile> {
   const url = getProjectPublishingBundleExportUrl(projectId, format);
-  const response = await fetch(url, { method: "GET", cache: "no-store", signal });
+  const response = await apiFetch(url, { method: "GET", signal });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw parseErrorPayload(text, response.status);
@@ -1870,7 +1966,7 @@ export async function uploadBrandAsset(
   }
   form.append("file", params.file);
 
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/brand-assets`, {
+  const response = await apiFetch("/api/v1/brand-assets", {
     method: "POST",
     body: form,
     signal,
@@ -1883,10 +1979,10 @@ export async function uploadBrandAsset(
 }
 
 export async function deleteBrandAsset(assetId: string, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(
-    `${getApiBaseUrl()}/api/v1/brand-assets/${encodeURIComponent(assetId)}`,
-    { method: "DELETE", signal },
-  );
+  const response = await apiFetch(`/api/v1/brand-assets/${encodeURIComponent(assetId)}`, {
+    method: "DELETE",
+    signal,
+  });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw parseErrorPayload(text, response.status);
@@ -1917,10 +2013,10 @@ export async function deleteExportTemplate(
   templateId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(
-    `${getApiBaseUrl()}/api/v1/export-templates/${encodeURIComponent(templateId)}`,
-    { method: "DELETE", signal },
-  );
+  const response = await apiFetch(`/api/v1/export-templates/${encodeURIComponent(templateId)}`, {
+    method: "DELETE",
+    signal,
+  });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw parseErrorPayload(text, response.status);
@@ -2036,10 +2132,10 @@ export async function deleteExportJob(
   exportId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(
-    `${getApiBaseUrl()}/api/v1/exports/${encodeURIComponent(exportId)}`,
-    { method: "DELETE", signal },
-  );
+  const response = await apiFetch(`/api/v1/exports/${encodeURIComponent(exportId)}`, {
+    method: "DELETE",
+    signal,
+  });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw parseErrorPayload(text, response.status);
@@ -2056,4 +2152,559 @@ export function getExportVideoDownloadUrl(
 
 export function getExportSrtDownloadUrl(exportId: string): string {
   return `${getApiBaseUrl()}/api/v1/exports/${encodeURIComponent(exportId)}/subtitles.srt`;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 10: SaaS Authentication, Multi-Tenant Workspaces, Quotas & Billing
+// ---------------------------------------------------------------------------
+
+export type WorkspaceRole = "owner" | "admin" | "editor" | "viewer";
+export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
+
+export interface ApiUserProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  avatar_url: string | null;
+  timezone: string;
+  is_active: boolean;
+  is_email_verified: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface ApiWorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  role: WorkspaceRole;
+  plan_code: string;
+  is_personal: boolean;
+  owner_user_id: string;
+  created_at: string;
+}
+
+export interface ApiAuthMe {
+  user: ApiUserProfile;
+  active_workspace: ApiWorkspaceSummary | null;
+  role: WorkspaceRole | null;
+  permissions: string[];
+  workspaces: ApiWorkspaceSummary[];
+  csrf_token: string | null;
+}
+
+export interface ApiAuthSession {
+  id: string;
+  active_workspace_id: string | null;
+  user_agent: string;
+  ip_prefix: string;
+  is_current: boolean;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+}
+
+export interface ApiAuthSessionList {
+  total: number;
+  items: ApiAuthSession[];
+}
+
+export interface ApiGenericMessage {
+  message: string;
+}
+
+export interface ApiRegisterRequest {
+  email: string;
+  password: string;
+  full_name: string;
+  workspace_name?: string | null;
+}
+
+export interface ApiLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface ApiUpdateProfileRequest {
+  full_name?: string | null;
+  timezone?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface ApiChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ApiDeleteAccountRequest {
+  current_password: string;
+  confirmation_phrase: string;
+}
+
+export interface ApiWorkspaceMember {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: WorkspaceRole;
+  joined_at: string;
+}
+
+export interface ApiWorkspaceMemberList {
+  workspace_id: string;
+  total: number;
+  items: ApiWorkspaceMember[];
+}
+
+export interface ApiWorkspaceInvitation {
+  id: string;
+  workspace_id: string;
+  email: string;
+  role: WorkspaceRole;
+  status: InvitationStatus;
+  invited_by_user_id: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface ApiWorkspaceInvitationList {
+  workspace_id: string;
+  total: number;
+  items: ApiWorkspaceInvitation[];
+}
+
+export interface ApiPlanDefinition {
+  code: string;
+  name: string;
+  description: string;
+  is_public: boolean;
+  max_workspaces: number;
+  max_members_per_workspace: number;
+  max_video_duration_seconds: number;
+  max_monthly_videos: number;
+  max_storage_bytes: number;
+  max_monthly_exports: number;
+  max_monthly_llm_cost_usd: string | number;
+  display_price_monthly_cents: number | null;
+  currency: string | null;
+}
+
+export interface ApiPlanList {
+  pricing_note: string;
+  items: ApiPlanDefinition[];
+}
+
+export interface ApiWorkspaceUsage {
+  workspace_id: string;
+  plan: ApiPlanDefinition;
+  subscription_status: string;
+  billing_provider: string;
+  billing_configured: boolean;
+  period_key: string;
+  videos_uploaded: number;
+  processing_jobs_started: number;
+  exports_rendered: number;
+  storage_bytes_used: number;
+  llm_cost_usd_used: string | number;
+  members_count: number;
+  owned_workspaces_count: number;
+}
+
+export interface ApiSecurityAuditLog {
+  id: string;
+  workspace_id: string | null;
+  actor_user_id: string | null;
+  action: string;
+  target_type: string;
+  target_id: string;
+  metadata: Record<string, unknown>;
+  ip_prefix: string;
+  created_at: string;
+}
+
+export interface ApiSecurityAuditLogList {
+  workspace_id: string;
+  total: number;
+  items: ApiSecurityAuditLog[];
+}
+
+function syncAuthStateFromMe(me: ApiAuthMe): ApiAuthMe {
+  if (me.csrf_token) {
+    setApiCsrfToken(me.csrf_token);
+  }
+  setApiWorkspaceId(me.active_workspace?.id ?? null);
+  return me;
+}
+
+export async function registerAccount(
+  payload: ApiRegisterRequest,
+  signal?: AbortSignal,
+): Promise<ApiAuthMe> {
+  const me = await requestJson<ApiAuthMe>("/api/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+  return syncAuthStateFromMe(me);
+}
+
+export async function loginAccount(
+  payload: ApiLoginRequest,
+  signal?: AbortSignal,
+): Promise<ApiAuthMe> {
+  const me = await requestJson<ApiAuthMe>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+  return syncAuthStateFromMe(me);
+}
+
+export async function logoutAccount(signal?: AbortSignal): Promise<ApiGenericMessage> {
+  try {
+    return await requestJson<ApiGenericMessage>("/api/v1/auth/logout", {
+      method: "POST",
+      signal,
+    });
+  } finally {
+    setApiCsrfToken(null);
+    setApiWorkspaceId(null);
+  }
+}
+
+export async function logoutAllSessions(signal?: AbortSignal): Promise<ApiGenericMessage> {
+  try {
+    return await requestJson<ApiGenericMessage>("/api/v1/auth/logout-all", {
+      method: "POST",
+      signal,
+    });
+  } finally {
+    setApiCsrfToken(null);
+    setApiWorkspaceId(null);
+  }
+}
+
+export async function fetchAuthMe(signal?: AbortSignal): Promise<ApiAuthMe> {
+  const me = await requestJson<ApiAuthMe>("/api/v1/auth/me", {
+    method: "GET",
+    signal,
+  });
+  return syncAuthStateFromMe(me);
+}
+
+export async function listAuthSessions(signal?: AbortSignal): Promise<ApiAuthSessionList> {
+  return requestJson<ApiAuthSessionList>("/api/v1/auth/sessions", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function revokeAuthSession(sessionId: string, signal?: AbortSignal): Promise<void> {
+  const response = await apiFetch(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+    signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export async function requestEmailVerification(signal?: AbortSignal): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>("/api/v1/auth/verify-email/request", {
+    method: "POST",
+    signal,
+  });
+}
+
+export async function confirmEmailVerification(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>("/api/v1/auth/verify-email/confirm", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+    signal,
+  });
+}
+
+export async function forgotPassword(
+  email: string,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+    signal,
+  });
+}
+
+export async function resetPassword(
+  token: string,
+  newPassword: string,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, new_password: newPassword }),
+    signal,
+  });
+}
+
+export async function updateUserProfile(
+  payload: ApiUpdateProfileRequest,
+  signal?: AbortSignal,
+): Promise<ApiUserProfile> {
+  return requestJson<ApiUserProfile>("/api/v1/users/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function changePassword(
+  payload: ApiChangePasswordRequest,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>("/api/v1/users/me/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function deleteMyAccount(
+  payload: ApiDeleteAccountRequest,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  const result = await requestJson<ApiGenericMessage>("/api/v1/users/me", {
+    method: "DELETE",
+    body: JSON.stringify(payload),
+    signal,
+  });
+  setApiCsrfToken(null);
+  setApiWorkspaceId(null);
+  return result;
+}
+
+export async function listWorkspaces(signal?: AbortSignal): Promise<ApiWorkspaceSummary[]> {
+  return requestJson<ApiWorkspaceSummary[]>("/api/v1/workspaces", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function createWorkspace(
+  name: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceSummary> {
+  return requestJson<ApiWorkspaceSummary>("/api/v1/workspaces", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+    signal,
+  });
+}
+
+export async function updateWorkspace(
+  workspaceId: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceSummary> {
+  return requestJson<ApiWorkspaceSummary>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+      signal,
+    },
+  );
+}
+
+export async function switchWorkspace(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<ApiAuthMe> {
+  const me = await requestJson<ApiAuthMe>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/switch`,
+    {
+      method: "POST",
+      signal,
+    },
+  );
+  return syncAuthStateFromMe(me);
+}
+
+export async function deleteWorkspace(
+  workspaceId: string,
+  confirmationName: string,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
+    {
+      method: "DELETE",
+      body: JSON.stringify({ confirmation_name: confirmationName }),
+      signal,
+    },
+  );
+}
+
+export async function listWorkspaceMembers(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceMemberList> {
+  return requestJson<ApiWorkspaceMemberList>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`,
+    { method: "GET", signal },
+  );
+}
+
+export async function updateWorkspaceMemberRole(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceMember> {
+  return requestJson<ApiWorkspaceMember>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+      signal,
+    },
+  );
+}
+
+export async function removeWorkspaceMember(
+  workspaceId: string,
+  userId: string,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    { method: "DELETE", signal },
+  );
+}
+
+export async function transferWorkspaceOwnership(
+  workspaceId: string,
+  newOwnerUserId: string,
+  currentPassword: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceSummary> {
+  return requestJson<ApiWorkspaceSummary>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/transfer-ownership`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        new_owner_user_id: newOwnerUserId,
+        current_password: currentPassword,
+      }),
+      signal,
+    },
+  );
+}
+
+export async function listWorkspaceInvitations(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceInvitationList> {
+  return requestJson<ApiWorkspaceInvitationList>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`,
+    { method: "GET", signal },
+  );
+}
+
+export async function createWorkspaceInvitation(
+  workspaceId: string,
+  email: string,
+  role: WorkspaceRole,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceInvitation> {
+  return requestJson<ApiWorkspaceInvitation>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`,
+    {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+      signal,
+    },
+  );
+}
+
+export async function revokeWorkspaceInvitation(
+  workspaceId: string,
+  invitationId: string,
+  signal?: AbortSignal,
+): Promise<ApiGenericMessage> {
+  return requestJson<ApiGenericMessage>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}`,
+    { method: "DELETE", signal },
+  );
+}
+
+export async function acceptWorkspaceInvitation(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ApiAuthMe> {
+  const me = await requestJson<ApiAuthMe>("/api/v1/invitations/accept", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+    signal,
+  });
+  return syncAuthStateFromMe(me);
+}
+
+export async function listPlans(signal?: AbortSignal): Promise<ApiPlanList> {
+  return requestJson<ApiPlanList>("/api/v1/plans", { method: "GET", signal });
+}
+
+export async function getWorkspaceUsage(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceUsage> {
+  return requestJson<ApiWorkspaceUsage>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/usage`,
+    { method: "GET", signal },
+  );
+}
+
+export async function createBillingCheckoutSession(
+  workspaceId: string,
+  planCode: string,
+  returnUrl?: string | null,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  return requestJson<unknown>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/billing/checkout`,
+    {
+      method: "POST",
+      body: JSON.stringify({ plan_code: planCode, return_url: returnUrl ?? null }),
+      signal,
+    },
+  );
+}
+
+export async function createBillingPortalSession(
+  workspaceId: string,
+  returnUrl?: string | null,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  return requestJson<unknown>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/billing/portal`,
+    {
+      method: "POST",
+      body: JSON.stringify({ return_url: returnUrl ?? null }),
+      signal,
+    },
+  );
+}
+
+export async function listWorkspaceAuditLogs(
+  workspaceId: string,
+  limit = 50,
+  signal?: AbortSignal,
+): Promise<ApiSecurityAuditLogList> {
+  return requestJson<ApiSecurityAuditLogList>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/audit-logs?limit=${encodeURIComponent(String(limit))}`,
+    { method: "GET", signal },
+  );
 }

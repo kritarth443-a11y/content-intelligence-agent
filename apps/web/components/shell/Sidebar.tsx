@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef } from "react";
+import { useOptionalAuth } from "@/components/auth";
 import { isNavItemActive, PRIMARY_NAV_ITEMS, type NavIconKey } from "@/lib/navigation";
 
 export interface SidebarProps {
@@ -114,6 +115,9 @@ interface SidebarContentProps {
 
 function SidebarNavigation({ collapsed, onNavigate }: SidebarContentProps) {
   const pathname = usePathname();
+  const authCtx = useOptionalAuth();
+  const activeWorkspace = authCtx?.auth?.active_workspace ?? null;
+  const workspaceCount = authCtx?.auth?.workspaces.length ?? 0;
 
   return (
     <div className="flex flex-1 flex-col justify-between gap-6 overflow-y-auto px-3 py-4">
@@ -151,13 +155,17 @@ function SidebarNavigation({ collapsed, onNavigate }: SidebarContentProps) {
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              Workspace Projects
+              {activeWorkspace ? activeWorkspace.name : "Workspace Projects"}
             </h2>
-            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-              0
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+              {activeWorkspace ? activeWorkspace.plan_code : String(workspaceCount)}
             </span>
           </div>
-          <p className="mt-2 text-xs text-zinc-400">No live projects yet</p>
+          <p className="mt-2 text-xs text-zinc-400">
+            {activeWorkspace
+              ? `Role: ${activeWorkspace.role} · Isolated tenant storage`
+              : "Sign in to load your workspace projects"}
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-3 text-xs font-medium">
             <Link
               href="/upload"

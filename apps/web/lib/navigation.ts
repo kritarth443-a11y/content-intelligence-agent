@@ -80,6 +80,15 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   },
 ] as const;
 
+export const PUBLIC_AUTH_ROUTES: readonly string[] = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/accept-invite",
+] as const;
+
 export function normalizePathname(pathname: string | null | undefined): string {
   if (!pathname) {
     return "/dashboard";
@@ -88,6 +97,11 @@ export function normalizePathname(pathname: string | null | undefined): string {
     return pathname.slice(0, -1);
   }
   return pathname;
+}
+
+export function isPublicAuthRoute(pathname: string | null | undefined): boolean {
+  const current = normalizePathname(pathname);
+  return PUBLIC_AUTH_ROUTES.includes(current);
 }
 
 export function isNavItemActive(item: NavItem, pathname: string | null | undefined): boolean {
@@ -130,6 +144,40 @@ export function getRouteHeaderMeta(pathname: string | null | undefined): RouteHe
         { label: "Clips", href: "/clips" },
         { label: "Publishing Studio" },
       ],
+    };
+  }
+
+  if (current === "/login") {
+    return { title: "Sign In", breadcrumbs: [{ label: "Account" }, { label: "Sign In" }] };
+  }
+  if (current === "/register") {
+    return {
+      title: "Create Account",
+      breadcrumbs: [{ label: "Account" }, { label: "Create Account" }],
+    };
+  }
+  if (current === "/forgot-password") {
+    return {
+      title: "Forgot Password",
+      breadcrumbs: [{ label: "Account" }, { label: "Forgot Password" }],
+    };
+  }
+  if (current === "/reset-password") {
+    return {
+      title: "Reset Password",
+      breadcrumbs: [{ label: "Account" }, { label: "Reset Password" }],
+    };
+  }
+  if (current === "/verify-email") {
+    return {
+      title: "Verify Email",
+      breadcrumbs: [{ label: "Account" }, { label: "Verify Email" }],
+    };
+  }
+  if (current === "/accept-invite") {
+    return {
+      title: "Accept Invitation",
+      breadcrumbs: [{ label: "Account" }, { label: "Accept Invitation" }],
     };
   }
 

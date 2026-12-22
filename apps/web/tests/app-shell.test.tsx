@@ -1,6 +1,56 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AppShell, useDevPreview } from "@/components/shell";
+import type { ApiAuthMe } from "@/lib/api-client";
+
+const { mockReplace } = vi.hoisted(() => ({
+  mockReplace: vi.fn(),
+}));
+
+const MOCK_AUTH: ApiAuthMe = {
+  user: {
+    id: "user-1",
+    email: "alex@studio.example",
+    full_name: "Alex Rivera",
+    avatar_url: null,
+    timezone: "UTC",
+    is_active: true,
+    is_email_verified: true,
+    last_login_at: "2026-12-16T00:00:00Z",
+    created_at: "2026-12-16T00:00:00Z",
+  },
+  active_workspace: {
+    id: "ws-1",
+    name: "Creator Studio",
+    slug: "creator-studio",
+    role: "owner",
+    plan_code: "free",
+    is_personal: true,
+    owner_user_id: "user-1",
+    created_at: "2026-12-16T00:00:00Z",
+  },
+  role: "owner",
+  permissions: [
+    "projects:read",
+    "projects:write",
+    "workspace:write",
+    "members:write",
+    "billing:manage",
+  ],
+  workspaces: [
+    {
+      id: "ws-1",
+      name: "Creator Studio",
+      slug: "creator-studio",
+      role: "owner",
+      plan_code: "free",
+      is_personal: true,
+      owner_user_id: "user-1",
+      created_at: "2026-12-16T00:00:00Z",
+    },
+  ],
+  csrf_token: "csrf-test-token",
+};
 
 let currentPathname = "/dashboard";
 
@@ -8,7 +58,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => currentPathname,
   useRouter: () => ({
     push: vi.fn(),
-    replace: vi.fn(),
+    replace: mockReplace,
     prefetch: vi.fn(),
     back: vi.fn(),
     forward: vi.fn(),
@@ -40,17 +90,18 @@ function makeHealthResponse(status: "ok" | "degraded", httpStatus: number) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  mockReplace.mockClear();
   currentPathname = "/dashboard";
   document.body.style.overflow = "";
 });
 
 describe("AppShell navigation and layout", () => {
-  it("renders all 8 primary nav items, active aria-current='page', and empty workspace projects", async () => {
+  it("renders all 8 primary nav items, active aria-current='page', and active workspace card", async () => {
     currentPathname = "/dashboard";
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <h1>Dashboard Content</h1>
       </AppShell>,
     );
@@ -78,7 +129,10 @@ describe("AppShell navigation and layout", () => {
     }
 
     const projectsSection = screen.getByRole("region", { name: "Workspace Projects" });
-    expect(within(projectsSection).getByText("No live projects yet")).toBeInTheDocument();
+    expect(within(projectsSection).getByText("Creator Studio")).toBeInTheDocument();
+    expect(
+      within(projectsSection).getByText(/Role: owner · Isolated tenant storage/i),
+    ).toBeInTheDocument();
     expect(
       within(projectsSection).queryByText(/Creator Workflow Walkthrough/i),
     ).not.toBeInTheDocument();
@@ -96,7 +150,7 @@ describe("AppShell navigation and layout", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Project Body</div>
       </AppShell>,
     );
@@ -123,7 +177,7 @@ describe("AppShell navigation and layout", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Body</div>
       </AppShell>,
     );
@@ -149,7 +203,7 @@ describe("AppShell navigation and layout", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Body</div>
       </AppShell>,
     );
@@ -162,7 +216,9 @@ describe("AppShell navigation and layout", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(within(dialog).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
-    expect(within(dialog).getByText("No live projects yet")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Role: owner · Isolated tenant storage/i),
+    ).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -184,7 +240,7 @@ describe("TopBar controls, BackendHealthIndicator, and Profile Dropdown", () => 
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Body</div>
       </AppShell>,
     );
@@ -199,11 +255,13 @@ describe("TopBar controls, BackendHealthIndicator, and Profile Dropdown", () => 
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true");
 
     const menu = screen.getByRole("menu");
-    expect(screen.getByText("Local Dev Workspace")).toBeInTheDocument();
-    expect(screen.getByText(/Auth arrives in Phase 10/i)).toBeInTheDocument();
-    expect(within(menu).queryByText("Local Dev Workspace")).not.toBeInTheDocument();
+    expect(screen.getByText("alex@studio.example")).toBeInTheDocument();
+    expect(screen.getByText(/Creator Studio · owner/i)).toBeInTheDocument();
+    expect(within(menu).queryByText("alex@studio.example")).not.toBeInTheDocument();
 
-    const settingsItem = within(menu).getByRole("menuitem", { name: /Workspace Settings/i });
+    const settingsItem = within(menu).getByRole("menuitem", {
+      name: /Account & Workspace Settings/i,
+    });
     expect(settingsItem).toHaveAttribute("href", "/settings");
     settingsItem.addEventListener("click", (event) => event.preventDefault(), { once: true });
     fireEvent.click(settingsItem);
@@ -221,7 +279,7 @@ describe("TopBar controls, BackendHealthIndicator, and Profile Dropdown", () => 
       .mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Body</div>
       </AppShell>,
     );
@@ -263,7 +321,7 @@ describe("TopBar controls, BackendHealthIndicator, and Profile Dropdown", () => 
     );
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Body</div>
       </AppShell>,
     );
@@ -281,7 +339,7 @@ describe("TopBar controls, BackendHealthIndicator, and Profile Dropdown", () => 
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Connection refused"));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <div>Body</div>
       </AppShell>,
     );
@@ -313,7 +371,7 @@ describe("DevPreviewBanner and DevPreviewProvider", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
     render(
-      <AppShell>
+      <AppShell initialAuth={MOCK_AUTH}>
         <PreviewStateObserver />
       </AppShell>,
     );

@@ -1640,12 +1640,12 @@ describe("Step 3D SettingsView", () => {
     expect(screen.getByText("Phase 6")).toBeInTheDocument();
 
     expect(screen.getByText("Workspace Billing & Auth")).toBeInTheDocument();
-    expect(screen.getByText("Single-tenant local mode")).toBeInTheDocument();
+    expect(screen.getByText("Strict cookie auth ready")).toBeInTheDocument();
     expect(screen.getByText("Phase 10")).toBeInTheDocument();
 
     // Workspace Profile & live HealthStatusCard
     expect(screen.getByText("Local Dev Workspace")).toBeInTheDocument();
-    expect(screen.getByText("Auth arrives in Phase 10")).toBeInTheDocument();
+    expect(screen.getByText("Multi-user cookie + CSRF (Phase 10)")).toBeInTheDocument();
     expect(screen.getByText("Backend Readiness")).toBeInTheDocument();
 
     await waitFor(() => {
