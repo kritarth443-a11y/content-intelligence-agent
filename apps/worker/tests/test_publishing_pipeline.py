@@ -390,9 +390,11 @@ class GeneratePublishingJobTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(skipped.get("skipped"))
 
+        ws_id = str(uuid.uuid4())
         pending_clip_sess = _FakeSession(
             [
                 ("queued",),
+                (ws_id, None),
                 ("pending", "Clip Title", "Hook", "Excerpt", ["seg-1"]),
             ]
         )
@@ -404,7 +406,7 @@ class GeneratePublishingJobTests(unittest.IsolatedAsyncioTestCase):
                 "clip_id": str(uuid.uuid4()),
                 "video_id": str(uuid.uuid4()),
                 "project_id": str(uuid.uuid4()),
-                "workspace_id": str(uuid.uuid4()),
+                "workspace_id": ws_id,
                 "transcript_id": str(uuid.uuid4()),
             },
         )

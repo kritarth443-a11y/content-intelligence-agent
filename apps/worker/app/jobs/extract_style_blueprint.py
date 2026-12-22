@@ -225,7 +225,7 @@ async def extract_style_blueprint(
             storage_key = str(ref["storage_key"])
             source_path = resolve_confined_storage_path(Path(storage_root), storage_key)
 
-            with TempMediaWorkspace(base_dir=temp_root, prefix="cia_style_ref_") as ws:
+            with TempMediaWorkspace(video_id=ref["id"], temp_root=temp_root, prefix="cia_style_ref_") as ws:
                 if "probe_runner" in ctx:
                     metadata = await ctx["probe_runner"](source_path, ref["file_size_bytes"])
                 else:

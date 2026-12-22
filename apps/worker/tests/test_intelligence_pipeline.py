@@ -239,6 +239,9 @@ class _FakeWorkerSession:
             return _FakeExecResult(row=(self._state["job_status"],))
         if "SELECT status FROM transcripts" in sql:
             return _FakeExecResult(row=(self._state.get("transcript_status", "completed"),))
+        if "SELECT p.workspace_id" in sql or "JOIN workspaces" in sql:
+            wid = self._state.get("workspace_id") or uuid.UUID("00000000-0000-0000-0000-000000000001")
+            return _FakeExecResult(row=(wid, None))
         if "FROM transcript_segments" in sql:
             return _FakeExecResult(rows=self._state.get("segment_rows", []))  # type: ignore[arg-type]
         if "INSERT INTO llm_usage_records" in sql:
@@ -284,6 +287,7 @@ class WorkerAnalyzeJobTests(unittest.IsolatedAsyncioTestCase):
         }
         seg_id = str(uuid.uuid4())
         state: dict[str, object] = {
+            "workspace_id": payload["workspace_id"],
             "job_status": "queued",
             "transcript_status": "completed",
             "segment_rows": [(seg_id, 0, 0, 4000, "Key lighting setup rule.", "Host", 0.9)],
@@ -307,6 +311,7 @@ class WorkerAnalyzeJobTests(unittest.IsolatedAsyncioTestCase):
 
         # Retryable rate-limit raises Retry
         state_retry: dict[str, object] = {
+            "workspace_id": payload["workspace_id"],
             "job_status": "queued",
             "transcript_status": "completed",
             "segment_rows": [(seg_id, 0, 0, 4000, "Key lighting setup rule.", "Host", 0.9)],

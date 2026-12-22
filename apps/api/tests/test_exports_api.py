@@ -310,6 +310,7 @@ class Phase9ExportServiceTests(unittest.IsolatedAsyncioTestCase):
             service._projects.get_or_create_dev_context = AsyncMock(
                 return_value=(SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=wid))
             )
+            service._projects.resolve_workspace_ids = AsyncMock(return_value=(uuid.uuid4(), wid))
 
             # 1) Unapproved clip rejected with ConflictError
             session.execute = AsyncMock(

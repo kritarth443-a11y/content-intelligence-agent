@@ -295,7 +295,7 @@ async def generate_style_coaching_report(
 
     try:
         source_path = resolve_confined_storage_path(Path(storage_root), str(video_row["storage_key"]))
-        with TempMediaWorkspace(base_dir=temp_root, prefix="cia_style_coach_"):
+        with TempMediaWorkspace(video_id=payload.video_id, temp_root=temp_root, prefix="cia_style_coach_"):
             if "probe_runner" in ctx:
                 metadata = await ctx["probe_runner"](source_path, video_row["file_size_bytes"])
             elif video_row["duration_ms"] and video_row["width"] and video_row["height"]:

@@ -79,6 +79,9 @@ class _FakeSession:
         args = params or {}
         if "SELECT status FROM processing_jobs" in sql:
             return _FakeExecResult(row=(self._state["job_status"],))
+        if "SELECT p.workspace_id" in sql or "JOIN workspaces" in sql:
+            wid = self._state.get("workspace_id") or uuid.UUID("00000000-0000-0000-0000-000000000001")
+            return _FakeExecResult(row=(wid, None))
         if "UPDATE processing_jobs" in sql:
             if "stage" in args:
                 self._state["job_stage"] = args["stage"]

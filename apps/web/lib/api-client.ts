@@ -27,6 +27,8 @@ export type BackendPipelineJobStatus =
   | "cancelled"
   | "retrying";
 
+export type ApiJobStatus = BackendPipelineJobStatus;
+
 export type BackendVideoStatus =
   | "uploaded"
   | "queued"

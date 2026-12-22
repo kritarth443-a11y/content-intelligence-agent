@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-22** | **CI Fix #4:** Fixed TempMediaWorkspace(video_id=..., temp_root=...) in extract_style_blueprint & generate_style_coaching; updated outdated Phase 10 mock sessions in 5 worker/api tests (87/87 worker OK); fixed remaining 4 tsc errors (ApiJobStatus alias, TopBar optional chaining, exports.test.tsx guard).
 - **2026-12-22** | **CI Fix #3:** Added python-multipart to apps/api/pyproject.toml; exported StyleCoachEngine/Config from apps/worker/app/style_coach/__init__.py; fixed HealthStatusCard import, SubtitleStylePreset/Position literals, Notification optional action prop, and ExportStudioView undefined guards.
 - **2026-12-22** | **CI Fix #2:** Added setuptools>=69.0 to backend-api and worker install steps in ci.yml; fixed ExportStudioView cue guard & listProjects arg order, ClipsView listProjects/original_filename/metadata.duration_ms.
 - **2026-12-22** | **CI Fix:** Fixed ops_service DependencyState.UP check, replaced uninstalled @testing-library/user-event with fireEvent in phase12 test, fixed 28 Notification description->message and 4 Button isLoading->loading prop mismatches across 15 TSX files, and added apps/web/public/.gitkeep for web.prod.Dockerfile.

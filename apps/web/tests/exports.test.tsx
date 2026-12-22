@@ -406,8 +406,10 @@ describe("ExportStudioView", () => {
     });
 
     const startInputs = screen.getAllByRole("spinbutton");
+    const secondCueStart = startInputs[2];
+    expect(secondCueStart).toBeDefined();
     // Second cue start_ms overlaps first cue (0..4000) when set to 2000
-    fireEvent.change(startInputs[2], { target: { value: "2000" } });
+    fireEvent.change(secondCueStart!, { target: { value: "2000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Subtitles" }));
 
     expect(screen.getByText(/overlaps previous cue ending at 4000ms/i)).toBeInTheDocument();

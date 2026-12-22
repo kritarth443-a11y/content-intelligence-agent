@@ -45,6 +45,9 @@ class _FakeSession:
         args = params or {}
         if "SELECT status FROM processing_jobs" in sql:
             return _FakeExecResult(row=(self._state["job_status"],))
+        if "SELECT p.workspace_id" in sql or "JOIN workspaces" in sql:
+            wid = self._state.get("workspace_id") or uuid.UUID("00000000-0000-0000-0000-000000000001")
+            return _FakeExecResult(row=(wid, None))
         if "SELECT id, storage_key FROM video_assets" in sql:
             if not self._state.get("has_audio_asset", True):
                 return _FakeExecResult(row=None)
@@ -227,7 +230,9 @@ class WorkerTranscribeJobTests(unittest.IsolatedAsyncioTestCase):
                 "storage_root": str(storage_root),
                 "db_session_factory": lambda: _FakeSession(state_empty),
                 "transcription_backend": AsyncMock(
-                    transcribe=AsyncMock(side_effect=EmptySpeechError("silence"))
+                    provider_name="fake",
+                    model_name="base",
+                    transcribe=AsyncMock(side_effect=EmptySpeechError("silence")),
                 ),
             }
             empty_res = await transcribe_video_audio(ctx_empty, payload)
