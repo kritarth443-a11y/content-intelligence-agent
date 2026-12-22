@@ -83,7 +83,7 @@ function ResetPasswordInner() {
           ) : (
             <>
               {errorMessage ? (
-                <Notification variant="error" title="Reset failed" description={errorMessage} />
+                <Notification variant="error" title="Reset failed" message={errorMessage} />
               ) : null}
 
               {!initialToken ? (

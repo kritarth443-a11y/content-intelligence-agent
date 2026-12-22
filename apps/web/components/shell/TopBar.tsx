@@ -363,7 +363,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
             <Notification
               variant="error"
               title="Workspace action failed"
-              description={workspaceActionError}
+              message={workspaceActionError}
             />
           ) : null}
 

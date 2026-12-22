@@ -80,7 +80,7 @@ export function RegisterForm() {
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="space-y-4">
           {errorMessage ? (
-            <Notification variant="error" title="Registration failed" description={errorMessage} />
+            <Notification variant="error" title="Registration failed" message={errorMessage} />
           ) : null}
 
           <Input

@@ -78,7 +78,7 @@ function AcceptInviteInner() {
         <CardContent className="space-y-4">
           {successMessage ? <SuccessBanner message={successMessage} /> : null}
           {errorMessage ? (
-            <Notification variant="error" title="Invitation failed" description={errorMessage} />
+            <Notification variant="error" title="Invitation failed" message={errorMessage} />
           ) : null}
 
           {status === "loading" ? (

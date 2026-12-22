@@ -109,7 +109,7 @@ export function WorkspaceMembersTab() {
       <Notification
         variant="info"
         title="Sign in required"
-        description="Sign in and select an active workspace to manage members, roles, and invitations."
+        message="Sign in and select an active workspace to manage members, roles, and invitations."
       />
     );
   }
@@ -245,7 +245,7 @@ export function WorkspaceMembersTab() {
         <SuccessBanner message={actionSuccess} onDismiss={() => setActionSuccess(null)} />
       ) : null}
       {actionError ? (
-        <Notification variant="error" title="Workspace action error" description={actionError} />
+        <Notification variant="error" title="Workspace action error" message={actionError} />
       ) : null}
 
       <form onSubmit={handleRenameSubmit} noValidate>

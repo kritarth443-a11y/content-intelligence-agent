@@ -875,7 +875,7 @@ export function ClipsView() {
                 type="button"
                 variant="primary"
                 className="w-full"
-                isLoading={isTriggering}
+                loading={isTriggering}
                 disabled={Boolean(discoveryBoundsValidation) || isRunActive}
                 onClick={() => void handleDiscoverClips()}
               >
@@ -1038,7 +1038,7 @@ export function ClipsView() {
             <Button
               type="button"
               variant="primary"
-              isLoading={isTriggering}
+              loading={isTriggering}
               disabled={Boolean(discoveryBoundsValidation)}
               onClick={() => void handleDiscoverClips()}
             >
@@ -1351,7 +1351,7 @@ export function ClipsView() {
                           type="button"
                           variant="secondary"
                           size="sm"
-                          isLoading={isSavingThis}
+                          loading={isSavingThis}
                           disabled={!hasValidRange}
                           onClick={() => {
                             if (hasValidRange) {

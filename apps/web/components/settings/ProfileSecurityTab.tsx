@@ -102,7 +102,7 @@ export function ProfileSecurityTab() {
       <Notification
         variant="info"
         title="Sign in required"
-        description="Sign in with an active session to manage profile details, passwords, and active devices."
+        message="Sign in with an active session to manage profile details, passwords, and active devices."
       />
     );
   }
@@ -256,7 +256,7 @@ export function ProfileSecurityTab() {
         <Notification
           variant="warning"
           title="Email address not verified"
-          description="Verify your email address to secure account recovery and team invitations."
+          message="Verify your email address to secure account recovery and team invitations."
           action={
             <Button
               type="button"
@@ -286,7 +286,7 @@ export function ProfileSecurityTab() {
               <SuccessBanner message={profileSuccess} onDismiss={() => setProfileSuccess(null)} />
             ) : null}
             {profileError ? (
-              <Notification variant="error" title="Profile update failed" description={profileError} />
+              <Notification variant="error" title="Profile update failed" message={profileError} />
             ) : null}
 
             <div className="grid gap-4 md:grid-cols-2">
@@ -341,7 +341,7 @@ export function ProfileSecurityTab() {
               <Notification
                 variant="error"
                 title="Password update failed"
-                description={passwordError}
+                message={passwordError}
               />
             ) : null}
 
@@ -387,7 +387,7 @@ export function ProfileSecurityTab() {
         </CardHeader>
         <CardContent>
           {sessionsError ? (
-            <Notification variant="error" title="Session error" description={sessionsError} />
+            <Notification variant="error" title="Session error" message={sessionsError} />
           ) : null}
           {sessionsLoading ? (
             <LoadingState variant="skeleton" rows={3} label="Loading active sessions..." />
@@ -467,7 +467,7 @@ export function ProfileSecurityTab() {
       >
         <form onSubmit={handleDeleteAccountSubmit} className="space-y-4">
           {deleteError ? (
-            <Notification variant="error" title="Cannot delete account" description={deleteError} />
+            <Notification variant="error" title="Cannot delete account" message={deleteError} />
           ) : null}
 
           {blockingWorkspaces.length > 0 ? (

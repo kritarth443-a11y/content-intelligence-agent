@@ -100,7 +100,7 @@ function VerifyEmailInner() {
                 <Notification
                   variant="error"
                   title="Verification error"
-                  description={errorMessage}
+                  message={errorMessage}
                 />
               ) : null}
               <Input

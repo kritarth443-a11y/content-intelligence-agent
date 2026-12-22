@@ -1068,7 +1068,7 @@ export function PublishingView({
                   <Button
                     type="button"
                     variant="primary"
-                    isLoading={isMutating || isJobActive}
+                    loading={isMutating || isJobActive}
                     onClick={() => void handleGenerateFull()}
                   >
                     {pkg ? "Generate Fresh Package" : "Generate Publishing Copy"}

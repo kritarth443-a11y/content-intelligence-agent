@@ -111,7 +111,7 @@ export function BillingQuotasTab() {
       <Notification
         variant="info"
         title="Sign in required"
-        description="Sign in and select a workspace to inspect monthly quotas and plan entitlements."
+        message="Sign in and select a workspace to inspect monthly quotas and plan entitlements."
       />
     );
   }
@@ -163,11 +163,11 @@ export function BillingQuotasTab() {
   return (
     <div className="space-y-6">
       {errorMessage ? (
-        <Notification variant="error" title="Quota fetch failed" description={errorMessage} />
+        <Notification variant="error" title="Quota fetch failed" message={errorMessage} />
       ) : null}
 
       {billingMessage ? (
-        <Notification variant="warning" title="Billing Provider Status" description={billingMessage} />
+        <Notification variant="warning" title="Billing Provider Status" message={billingMessage} />
       ) : null}
 
       {usage ? (
@@ -200,7 +200,7 @@ export function BillingQuotasTab() {
               <Notification
                 variant="info"
                 title="Billing Checkout Pending Live Provider"
-                description={
+                message={
                   pricingNote ??
                   "Plan limits are enforced locally via atomic PostgreSQL quotas. Self-serve payments remain disabled until Stripe/Lemon Squeezy webhook secrets are configured."
                 }

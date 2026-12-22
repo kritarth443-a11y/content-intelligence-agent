@@ -52,7 +52,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
             <Notification
               variant="warning"
               title="Session check unavailable"
-              description={error}
+              message={error}
             />
           ) : null}
           <div className="flex flex-wrap gap-3">

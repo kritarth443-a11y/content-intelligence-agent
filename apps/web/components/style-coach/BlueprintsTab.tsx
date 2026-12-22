@@ -393,7 +393,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
         <Notification
           variant="info"
           title="Read-only role"
-          description="Your workspace role has read access. Editors, admins, or owners can create blueprints and upload references."
+          message="Your workspace role has read access. Editors, admins, or owners can create blueprints and upload references."
         />
       ) : null}
 
@@ -401,7 +401,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
         <SuccessBanner message={successMsg} onDismiss={() => setSuccessMsg(null)} />
       ) : null}
       {actionError ? (
-        <Notification variant="error" title="Style Blueprint Error" description={actionError} />
+        <Notification variant="error" title="Style Blueprint Error" message={actionError} />
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -652,7 +652,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                   <Notification
                     variant="warning"
                     title="Low sample size (1 reference clip)"
-                    description="Add 2-5 references for broader min/median/max target bands."
+                    message="Add 2-5 references for broader min/median/max target bands."
                   />
                 ) : null}
 
@@ -660,7 +660,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                   <Notification
                     variant="info"
                     title={`Export Template "${templateResult.name}" created`}
-                    description={`Aspect ratio ${templateResult.aspect_ratio}, audio normalization ${templateResult.audio_normalize ? "enabled" : "disabled"}.`}
+                    message={`Aspect ratio ${templateResult.aspect_ratio}, audio normalization ${templateResult.audio_normalize ? "enabled" : "disabled"}.`}
                     action={
                       <Link
                         href="/exports"
@@ -729,7 +729,7 @@ export function BlueprintsTab({ onBlueprintsChanged }: BlueprintsTabProps) {
                 <Notification
                   variant="info"
                   title="Style Coach Scope & Originality Notice"
-                  description={selectedBlueprint.limitations_disclosure}
+                  message={selectedBlueprint.limitations_disclosure}
                 />
               </CardContent>
             </Card>

@@ -62,7 +62,7 @@ export default function ForgotPasswordPage() {
         <CardContent className="space-y-4">
           {successMessage ? <SuccessBanner message={successMessage} /> : null}
           {errorMessage ? (
-            <Notification variant="error" title="Request failed" description={errorMessage} />
+            <Notification variant="error" title="Request failed" message={errorMessage} />
           ) : null}
 
           <Input

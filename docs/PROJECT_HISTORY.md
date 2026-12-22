@@ -2,7 +2,7 @@
 
 > **Living Document Contract:** This file is the single compact source of truth for everything built, changed, fixed, and verified from inception (`2026-12-15` / baseline commit `48a34de`) to present. **Every future feature, bugfix, migration, or phase change MUST append a compact entry under `## Ongoing Changelog` (via `AGENTS.md` rule and/or `python scripts/update_project_history.py --from-git` / `--append "..."`).**
 
-**Last Updated:** 2026-12-22  
+**Last Updated:** 2026-12-22
 **Latest Baseline Commit:** `de7c923` (`main` -> `origin/main`)  
 **Repository:** `kritarth443-a11y/content-intelligence-agent`  
 **Preserved Pre-Project Artifacts:** Root `main.py` (`SHA256: 676344AC81093A3FD0F4448EAF8ABBB3699BAF6331DAFF5DA3DFC3E8D5B865CB`) and `venv/` (Python `3.14.4`).
@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-22** | **CI Fix:** Fixed ops_service DependencyState.UP check, replaced uninstalled @testing-library/user-event with fireEvent in phase12 test, fixed 28 Notification description->message and 4 Button isLoading->loading prop mismatches across 15 TSX files, and added apps/web/public/.gitkeep for web.prod.Dockerfile.
 - **2026-12-22** | `de7c923` | **Phase 12 Launch Hardening Complete (Code/Static):** Added `CostManagementPanel`, `OpsHealthPanel`, `FeedbackDialog`, `.env.prod.example` tracking exception, `DEPLOYMENT_RUNBOOK.md`, `DISASTER_RECOVERY_RUNBOOK.md`, and `LAUNCH_CHECKLIST.md` (`[ ]` unchecked for cloud gates); verified `42/42` API + `56/59` Worker offline unit tests & full static audit.
 - **2026-12-22** | **Automation Setup:** Created `docs/PROJECT_HISTORY.md`, added `scripts/update_project_history.py` + `.githooks/post-commit`, updated `AGENTS.md`, `phase-execution`, `verification-audit`, and CI to auto-record all future features, fixes, and migrations here.
 <!-- PROJECT_HISTORY_LOG_END -->

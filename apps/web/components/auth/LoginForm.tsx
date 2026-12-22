@@ -67,7 +67,7 @@ export function LoginForm() {
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="space-y-4">
           {errorMessage ? (
-            <Notification variant="error" title="Sign in failed" description={errorMessage} />
+            <Notification variant="error" title="Sign in failed" message={errorMessage} />
           ) : null}
 
           <Input

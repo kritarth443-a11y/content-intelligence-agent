@@ -1,5 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { OpsHealthPanel } from "@/components/ops/OpsHealthPanel";
@@ -75,7 +74,6 @@ describe("Phase 12 Cost, Operations, and Feedback UI", () => {
   });
 
   it("validates and submits feedback via FeedbackDialog", async () => {
-    const user = userEvent.setup();
     const submitSpy = vi.spyOn(apiClient, "submitFeedback").mockResolvedValue({
       id: "fb-12345678",
       workspace_id: "ws1",
@@ -94,19 +92,19 @@ describe("Phase 12 Cost, Operations, and Feedback UI", () => {
     });
 
     render(<FeedbackDialog open onClose={vi.fn()} pageRoute="/exports" />);
-    await user.type(screen.getByLabelText("Summary"), "Subtitle wrap overlap");
-    await user.type(
-      screen.getByLabelText("Details"),
-      "Bottom caption overlaps brand logo on 9:16 export.",
-    );
-    await user.click(screen.getByRole("button", { name: "Submit Feedback" }));
+    fireEvent.change(screen.getByLabelText("Summary"), {
+      target: { value: "Subtitle wrap overlap" },
+    });
+    fireEvent.change(screen.getByLabelText("Details"), {
+      target: { value: "Bottom caption overlaps brand logo on 9:16 export." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }));
 
     await waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Feedback submitted/i)).toBeInTheDocument();
   });
 
   it("renders workspace cost breakdown and lets owners update hard caps", async () => {
-    const user = userEvent.setup();
     vi.spyOn(apiClient, "getWorkspaceCostSummary").mockResolvedValue({
       workspace_id: "ws1",
       billing_period: "2026-12",
@@ -150,15 +148,13 @@ describe("Phase 12 Cost, Operations, and Feedback UI", () => {
     expect(screen.getByText(/Monthly Soft Cap Threshold Reached/i)).toBeInTheDocument();
 
     const hardInput = screen.getByLabelText("Monthly Hard Cap (USD)");
-    await user.clear(hardInput);
-    await user.type(hardInput, "30.00");
-    await user.click(screen.getByRole("button", { name: "Save Cost Policy" }));
+    fireEvent.change(hardInput, { target: { value: "30.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Cost Policy" }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
   });
 
   it("displays deep health, replays DLQ job, and hides Ops tab without audit.read", async () => {
-    const user = userEvent.setup();
     vi.spyOn(apiClient, "getOpsDeepHealth").mockResolvedValue({
       overall_status: "ok",
       env: "production",
@@ -216,7 +212,7 @@ describe("Phase 12 Cost, Operations, and Feedback UI", () => {
 
     render(<OpsHealthPanel />);
     await waitFor(() => expect(screen.getByText(/probe_video_metadata/)).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "Replay" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
     await waitFor(() => expect(replaySpy).toHaveBeenCalledWith("dlq-1", expect.any(String)));
 
     mockAuthState.hasPermission.mockReturnValue(false);

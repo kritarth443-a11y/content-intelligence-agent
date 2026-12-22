@@ -585,7 +585,7 @@ class OpsService:
 
         if self._db_manager is not None:
             db_res = await self._db_manager.ping()
-            status_str = "ok" if db_res.state == DependencyState.OK else "error"
+            status_str = "ok" if db_res.status == DependencyState.UP else "error"
             if status_str != "ok":
                 overall = "degraded"
             checks.append(
@@ -600,7 +600,7 @@ class OpsService:
         active_workers = 0
         if self._redis_manager is not None:
             redis_res = await self._redis_manager.ping()
-            status_str = "ok" if redis_res.state == DependencyState.OK else "error"
+            status_str = "ok" if redis_res.status == DependencyState.UP else "error"
             if status_str != "ok":
                 overall = "degraded"
             checks.append(

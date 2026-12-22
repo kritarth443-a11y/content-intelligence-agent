@@ -279,7 +279,7 @@ export function CoachingTab({
         <SuccessBanner message={successMsg} onDismiss={() => setSuccessMsg(null)} />
       ) : null}
       {actionError ? (
-        <Notification variant="error" title="Style Coaching Error" description={actionError} />
+        <Notification variant="error" title="Style Coaching Error" message={actionError} />
       ) : null}
 
       <Card>
@@ -294,7 +294,7 @@ export function CoachingTab({
             <Notification
               variant="warning"
               title="No ready Style Blueprints"
-              description="Create and extract at least one Style Blueprint in the Creator Style Blueprints tab before running gap analysis."
+              message="Create and extract at least one Style Blueprint in the Creator Style Blueprints tab before running gap analysis."
             />
           ) : null}
 
@@ -638,7 +638,7 @@ export function CoachingTab({
                 <Notification
                   variant="info"
                   title="Coaching Scope Disclosure"
-                  description={activeReport.limitations_disclosure}
+                  message={activeReport.limitations_disclosure}
                 />
               ) : null}
             </CardContent>
