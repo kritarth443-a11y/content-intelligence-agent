@@ -1,11 +1,23 @@
-"""Phase 8 publishing content generation schemas, validator, heuristic fallback, and exporters."""
+"""Phase 8 publishing content generation engine, prompts, schemas, validator, heuristic fallback, and exporters."""
 
+from app.publishing.engine import (
+    PublishingEngine,
+    PublishingEngineConfig,
+    PublishingExecutionResult,
+    PublishingStageUpdate,
+)
 from app.publishing.exporters import (
     export_project_bundle,
     export_single_package,
     sanitize_export_filename,
 )
 from app.publishing.heuristic import heuristic_generate_publishing
+from app.publishing.prompts import (
+    build_full_package_prompt,
+    build_publishing_repair_prompt,
+    build_section_regenerate_prompt,
+    sanitize_instruction_note,
+)
 from app.publishing.schemas import (
     ALL_PLATFORMS,
     PLATFORM_CAPTION_SOFT_LIMITS,
@@ -50,8 +62,15 @@ __all__ = [
     "PUBLISHING_SCHEMA_VERSION",
     "PlatformCaptionItem",
     "PublishingContentResult",
+    "PublishingEngine",
+    "PublishingEngineConfig",
+    "PublishingExecutionResult",
+    "PublishingStageUpdate",
     "RejectedHashtagItem",
     "TitleOption",
+    "build_full_package_prompt",
+    "build_publishing_repair_prompt",
+    "build_section_regenerate_prompt",
     "compute_limit_status",
     "detect_unsupported_claims",
     "export_project_bundle",
@@ -59,5 +78,6 @@ __all__ = [
     "heuristic_generate_publishing",
     "normalize_hashtags",
     "sanitize_export_filename",
+    "sanitize_instruction_note",
     "validate_and_ground_publishing",
 ]

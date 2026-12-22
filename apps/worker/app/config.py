@@ -58,6 +58,9 @@ class WorkerConfig(BaseSettings):
     clip_prompt_version: str = Field(default="p7-v1", min_length=1, max_length=32)
     max_clip_llm_calls_per_run: int = Field(default=12, ge=1, le=100)
     max_clip_estimated_cost_usd_per_run: float = Field(default=0.35, gt=0.0, le=50.0)
+    publishing_prompt_version: str = Field(default="p8-v1", min_length=1, max_length=32)
+    max_publishing_llm_calls_per_run: int = Field(default=6, ge=1, le=50)
+    max_publishing_estimated_cost_usd_per_run: float = Field(default=0.25, gt=0.0, le=50.0)
 
     @field_validator("database_url")
     @classmethod

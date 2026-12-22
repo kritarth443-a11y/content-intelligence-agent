@@ -7,6 +7,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.intelligence import router as intelligence_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.publishing import router as publishing_router
 from app.api.v1.transcripts import router as transcripts_router
 from app.api.v1.uploads import router as uploads_router
 from app.api.v1.videos import router as videos_router
@@ -19,4 +20,5 @@ api_v1_router.include_router(videos_router)
 api_v1_router.include_router(transcripts_router)
 api_v1_router.include_router(intelligence_router)
 api_v1_router.include_router(clips_router)
+api_v1_router.include_router(publishing_router)
 api_v1_router.include_router(jobs_router)

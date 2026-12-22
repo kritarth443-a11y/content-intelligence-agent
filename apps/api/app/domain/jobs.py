@@ -72,6 +72,28 @@ class DiscoverClipsJobPayload(BaseModel):
     max_candidates: int = Field(default=12, ge=1, le=50)
 
 
+class GeneratePublishingJobPayload(BaseModel):
+    """Phase 8 ARQ job payload for clip publishing content generation."""
+
+    job_id: uuid.UUID
+    publishing_package_id: uuid.UUID
+    clip_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    workspace_id: uuid.UUID
+    transcript_id: uuid.UUID
+    analysis_id: uuid.UUID | None = None
+    mode: str = Field(default="full")
+    section_key: str | None = None
+    video_purpose: str = Field(default="educational")
+    target_platforms: list[str] = Field(default_factory=list)
+    tone: str = Field(default="informative")
+    audience: str | None = Field(default=None, max_length=200)
+    instruction_note: str | None = Field(default=None, max_length=240)
+    overwrite_user_edits: bool = False
+    use_heuristic_fallback: bool = False
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -108,4 +130,10 @@ class JobDispatcher(Protocol):
         self, payload: DiscoverClipsJobPayload
     ) -> DispatchedJob:
         """Enqueue a Phase 7 short-form clip discovery and scoring job."""
+        ...
+
+    async def enqueue_generate_publishing(
+        self, payload: GeneratePublishingJobPayload
+    ) -> DispatchedJob:
+        """Enqueue a Phase 8 clip publishing content generation job."""
         ...

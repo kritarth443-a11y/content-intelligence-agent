@@ -24,6 +24,7 @@ DEFAULT_PRICING_PER_1M_TOKENS: dict[str, tuple[Decimal, Decimal]] = {
     "gemini-2.0-flash": (Decimal("0.10"), Decimal("0.40")),
     "gpt-4o-mini": (Decimal("0.15"), Decimal("0.60")),
     "fake-intelligence-v1": (Decimal("0.00"), Decimal("0.00")),
+    "fake-publishing-v1": (Decimal("0.00"), Decimal("0.00")),
 }
 
 
@@ -44,7 +45,17 @@ class LLMUsageTelemetry:
 
     provider: str
     model: str
-    stage: Literal["map", "reduce", "repair", "single_pass", "clip_scoring", "clip_repair"]
+    stage: Literal[
+        "map",
+        "reduce",
+        "repair",
+        "single_pass",
+        "clip_scoring",
+        "clip_repair",
+        "publishing_full",
+        "publishing_section",
+        "publishing_repair",
+    ]
     input_tokens: int
     output_tokens: int
     estimated_cost_usd: Decimal
@@ -186,7 +197,17 @@ class LLMRequest:
 
     system_prompt: str
     user_prompt: str
-    stage: Literal["map", "reduce", "repair", "single_pass", "clip_scoring", "clip_repair"] = "single_pass"
+    stage: Literal[
+        "map",
+        "reduce",
+        "repair",
+        "single_pass",
+        "clip_scoring",
+        "clip_repair",
+        "publishing_full",
+        "publishing_section",
+        "publishing_repair",
+    ] = "single_pass"
     timeout_seconds: float = 60.0
     temperature: float = 0.1
     json_schema: dict[str, Any] | None = None
@@ -231,6 +252,87 @@ class FakeLLMProvider(LLMProvider):
             outcome = self._response_factory(request)
         elif request.stage in {"clip_scoring", "clip_repair"}:
             outcome = json.dumps({"evaluations": []})
+        elif request.stage in {"publishing_full", "publishing_section", "publishing_repair"}:
+            outcome = json.dumps(
+                {
+                    "hooks": [
+                        {
+                            "id": "hook-1",
+                            "style": "direct_value",
+                            "text": "Deterministic grounded clip highlight.",
+                            "grounded_segment_ids": [],
+                            "rationale": "Grounded opening statement.",
+                        },
+                        {
+                            "id": "hook-2",
+                            "style": "question",
+                            "text": "How does this approach improve consistency?",
+                            "grounded_segment_ids": [],
+                            "rationale": "Clear curiosity question.",
+                        },
+                        {
+                            "id": "hook-3",
+                            "style": "curiosity_gap",
+                            "text": "One detail most teams miss during review.",
+                            "grounded_segment_ids": [],
+                            "rationale": "Calls out the central takeaway.",
+                        },
+                    ],
+                    "titles": [
+                        {
+                            "id": "title-1",
+                            "platform": "youtube_shorts",
+                            "audience_focus": "Creators and builders",
+                            "text": "Grounded Workflow Highlight",
+                            "grounded_segment_ids": [],
+                        }
+                    ],
+                    "captions": {
+                        "short": {"text": "Grounded short caption.", "grounded_segment_ids": []},
+                        "long": {"text": "Grounded long caption with context.", "grounded_segment_ids": []},
+                        "informative": {"text": "Informative summary of the clip.", "grounded_segment_ids": []},
+                        "conversational": {"text": "What stands out most to you here?", "grounded_segment_ids": []},
+                        "platform_specific": {
+                            "youtube_shorts": {
+                                "platform": "youtube_shorts",
+                                "text": "YouTube Shorts grounded caption.",
+                                "grounded_segment_ids": [],
+                            }
+                        },
+                    },
+                    "description": {
+                        "text": "Grounded clip description generated in test mode.",
+                        "summary_bullets": ["Key grounded point"],
+                        "grounded_segment_ids": [],
+                        "unsupported_claim_flags": [],
+                    },
+                    "hashtags": {
+                        "tags": [
+                            {
+                                "tag": "#WorkflowTips",
+                                "category": "topic",
+                                "relevance_reason": "Matches clip subject.",
+                            }
+                        ],
+                        "platform_sets": {"youtube_shorts": ["#WorkflowTips"]},
+                        "rejected_tags": [],
+                    },
+                    "ctas": [
+                        {
+                            "id": "cta-1",
+                            "cta_type": "discussion_question",
+                            "text": "Which step would you apply first?",
+                            "fits_purpose_reason": "Encourages focused viewer replies.",
+                        },
+                        {
+                            "id": "cta-2",
+                            "cta_type": "save_reference",
+                            "text": "Save this clip for your workflow notes.",
+                            "fits_purpose_reason": "Supports reference retention.",
+                        },
+                    ],
+                }
+            )
         else:
             outcome = json.dumps(
                 {
@@ -484,7 +586,11 @@ async def generate_structured_with_repair(
     *,
     max_repair_attempts: int = 2,
     repair_prompt_builder: Callable[[str, str], tuple[str, str]] | None = None,
-    repair_stage: Literal["repair", "clip_repair"] = "repair",
+    repair_stage: Literal[
+        "repair",
+        "clip_repair",
+        "publishing_repair",
+    ] = "repair",
 ) -> tuple[SchemaT, list[LLMUsageTelemetry]]:
     """Invoke LLMProvider, validate strict Pydantic schema, and repair invalid JSON up to limit."""
     telemetry_log: list[LLMUsageTelemetry] = []

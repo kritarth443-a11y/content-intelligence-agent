@@ -13,6 +13,12 @@ from app.domain.ingestion import (
     ClipRunStatus,
     ClipSourceType,
     PipelineJobStatus,
+    PublishingApprovalStatus,
+    PublishingChangeType,
+    PublishingPlatform,
+    PublishingStatus,
+    PublishingTone,
+    PublishingVideoPurpose,
     ReviewDecisionStatus,
     TranscriptStatus,
     VideoAssetKind,
@@ -527,6 +533,270 @@ class ReviewClipRequest(BaseModel):
 class ClipRunUsageSummaryResponse(BaseModel):
     video_id: uuid.UUID
     clip_run_id: uuid.UUID | None = None
+    call_count: int = 0
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
+    total_estimated_cost_usd: Decimal = Decimal("0.00000000")
+    by_stage: list[LLMUsageStageBreakdownResponse] = Field(default_factory=list)
+    records: list[LLMUsageRecordResponse] = Field(default_factory=list)
+
+
+PublishingSectionKey = Literal[
+    "hooks",
+    "titles",
+    "captions",
+    "description",
+    "hashtags",
+    "ctas",
+]
+
+
+class HookOptionSchema(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    style: Literal[
+        "question",
+        "contrarian",
+        "curiosity_gap",
+        "bold_claim",
+        "direct_value",
+        "story_open",
+    ]
+    text: str = Field(min_length=3, max_length=280)
+    grounded_segment_ids: list[str] = Field(default_factory=list)
+    rationale: str = Field(min_length=3, max_length=400)
+
+
+class TitleOptionSchema(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    platform: PublishingPlatform
+    audience_focus: str = Field(min_length=2, max_length=140)
+    text: str = Field(min_length=3, max_length=360)
+    char_count: int = Field(default=0, ge=0)
+    platform_limit_status: Literal["within_limit", "near_limit", "over_limit"] = "within_limit"
+    grounded_segment_ids: list[str] = Field(default_factory=list)
+
+
+class CaptionItemSchema(BaseModel):
+    text: str = Field(min_length=3, max_length=5500)
+    char_count: int = Field(default=0, ge=0)
+    grounded_segment_ids: list[str] = Field(default_factory=list)
+
+
+class PlatformCaptionItemSchema(BaseModel):
+    platform: PublishingPlatform
+    text: str = Field(min_length=3, max_length=5500)
+    char_count: int = Field(default=0, ge=0)
+    platform_limit_status: Literal["within_limit", "near_limit", "over_limit"] = "within_limit"
+    grounded_segment_ids: list[str] = Field(default_factory=list)
+
+
+class CaptionSetSchema(BaseModel):
+    short: CaptionItemSchema
+    long: CaptionItemSchema
+    informative: CaptionItemSchema
+    conversational: CaptionItemSchema
+    platform_specific: dict[str, PlatformCaptionItemSchema] = Field(default_factory=dict)
+
+
+class DescriptionDraftSchema(BaseModel):
+    text: str = Field(min_length=5, max_length=6000)
+    summary_bullets: list[str] = Field(default_factory=list)
+    grounded_segment_ids: list[str] = Field(default_factory=list)
+    unsupported_claim_flags: list[str] = Field(default_factory=list)
+
+
+class HashtagItemSchema(BaseModel):
+    tag: str = Field(min_length=2, max_length=64)
+    category: Literal["topic", "niche", "format", "broad"] = "topic"
+    relevance_reason: str = Field(min_length=2, max_length=240)
+
+
+class RejectedHashtagItemSchema(BaseModel):
+    tag: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=2, max_length=240)
+
+
+class HashtagSetSchema(BaseModel):
+    tags: list[HashtagItemSchema] = Field(default_factory=list)
+    platform_sets: dict[str, list[str]] = Field(default_factory=dict)
+    rejected_tags: list[RejectedHashtagItemSchema] = Field(default_factory=list)
+
+
+class CTAOptionSchema(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    cta_type: Literal[
+        "discussion_question",
+        "save_reference",
+        "watch_full_video",
+        "follow_series",
+        "share_with_peer",
+        "apply_step",
+        "comment_takeaway",
+    ]
+    text: str = Field(min_length=3, max_length=320)
+    fits_purpose_reason: str = Field(min_length=3, max_length=320)
+
+
+class GeneratePublishingRequest(BaseModel):
+    video_purpose: PublishingVideoPurpose = PublishingVideoPurpose.EDUCATIONAL
+    target_platforms: list[PublishingPlatform] = Field(
+        default_factory=lambda: [
+            PublishingPlatform.YOUTUBE_SHORTS,
+            PublishingPlatform.INSTAGRAM_REELS,
+            PublishingPlatform.LINKEDIN,
+        ],
+        min_length=1,
+        max_length=6,
+    )
+    tone: PublishingTone = PublishingTone.INFORMATIVE
+    audience: str | None = Field(default=None, max_length=200)
+    instruction_note: str | None = Field(default=None, max_length=240)
+    use_heuristic_fallback: bool = False
+
+
+class RegeneratePublishingRequest(BaseModel):
+    section: Literal[
+        "all",
+        "hooks",
+        "titles",
+        "captions",
+        "description",
+        "hashtags",
+        "ctas",
+    ] = "all"
+    instruction_note: str | None = Field(default=None, max_length=240)
+    overwrite_user_edits: bool = False
+    video_purpose: PublishingVideoPurpose | None = None
+    target_platforms: list[PublishingPlatform] | None = Field(
+        default=None, min_length=1, max_length=6
+    )
+    tone: PublishingTone | None = None
+    audience: str | None = Field(default=None, max_length=200)
+    use_heuristic_fallback: bool = False
+
+
+class UpdatePublishingDraftRequest(BaseModel):
+    hooks: list[HookOptionSchema] | None = None
+    titles: list[TitleOptionSchema] | None = None
+    captions: CaptionSetSchema | None = None
+    description: DescriptionDraftSchema | None = None
+    hashtags: HashtagSetSchema | None = None
+    ctas: list[CTAOptionSchema] | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def _require_at_least_one_section(self) -> UpdatePublishingDraftRequest:
+        if all(
+            getattr(self, field) is None
+            for field in ("hooks", "titles", "captions", "description", "hashtags", "ctas")
+        ):
+            raise ValueError("At least one publishing section must be provided when saving draft.")
+        return self
+
+
+class ApprovePublishingRequest(BaseModel):
+    approval_status: PublishingApprovalStatus
+    note: str | None = Field(default=None, max_length=300)
+    acknowledge_warnings: bool = False
+
+
+class RevertPublishingRequest(BaseModel):
+    target: Literal["ai_baseline", "revision"] = "ai_baseline"
+    revision_id: uuid.UUID | None = None
+    section: PublishingSectionKey | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> RevertPublishingRequest:
+        if self.target == "revision" and self.revision_id is None:
+            raise ValueError("revision_id is required when target='revision'")
+        return self
+
+
+class PublishingPackageTriggerResponse(BaseModel):
+    publishing_package_id: uuid.UUID
+    clip_id: uuid.UUID
+    video_id: uuid.UUID
+    project_id: uuid.UUID
+    job_id: uuid.UUID
+    status: PublishingStatus
+    mode: Literal["full", "section"] = "full"
+    section_key: PublishingSectionKey | None = None
+    already_queued: bool = False
+
+
+class PublishingPackageResponse(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    video_id: uuid.UUID
+    transcript_id: uuid.UUID
+    clip_id: uuid.UUID
+    clip_title: str = ""
+    analysis_id: uuid.UUID | None = None
+    status: PublishingStatus
+    approval_status: PublishingApprovalStatus
+    approved_at: datetime | None = None
+    warnings_acknowledged: bool = False
+    video_purpose: PublishingVideoPurpose
+    target_platforms: list[str] = Field(default_factory=list)
+    tone: PublishingTone
+    audience: str | None = None
+    provider: str
+    model: str
+    prompt_version: str
+    schema_version: str
+    revision_number: int = 1
+    hooks: list[HookOptionSchema] = Field(default_factory=list)
+    titles: list[TitleOptionSchema] = Field(default_factory=list)
+    captions: CaptionSetSchema | None = None
+    description: DescriptionDraftSchema | None = None
+    hashtags: HashtagSetSchema | None = None
+    ctas: list[CTAOptionSchema] = Field(default_factory=list)
+    user_edited_sections: list[str] = Field(default_factory=list)
+    validation_warnings: list[str] = Field(default_factory=list)
+    unsupported_claim_flags: list[str] = Field(default_factory=list)
+    is_edited: bool = False
+    ai_baseline_available: bool = False
+    error_code: str | None = None
+    error_message: str | None = None
+    job_id: uuid.UUID | None = None
+    job_status: PipelineJobStatus | None = None
+    job_stage: str | None = None
+    job_percent: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PublishingPackageListResponse(BaseModel):
+    project_id: uuid.UUID
+    total: int = 0
+    approved_count: int = 0
+    items: list[PublishingPackageResponse] = Field(default_factory=list)
+
+
+class PublishingRevisionResponse(BaseModel):
+    id: uuid.UUID
+    publishing_package_id: uuid.UUID
+    revision_number: int
+    change_type: PublishingChangeType
+    changed_sections: list[str] = Field(default_factory=list)
+    snapshot: dict[str, object] = Field(default_factory=dict)
+    note: str | None = None
+    created_at: datetime
+
+
+class PublishingRevisionListResponse(BaseModel):
+    publishing_package_id: uuid.UUID
+    clip_id: uuid.UUID
+    total: int = 0
+    items: list[PublishingRevisionResponse] = Field(default_factory=list)
+
+
+class PublishingUsageSummaryResponse(BaseModel):
+    project_id: uuid.UUID
+    clip_id: uuid.UUID | None = None
+    publishing_package_id: uuid.UUID | None = None
     call_count: int = 0
     total_input_tokens: int = 0
     total_output_tokens: int = 0

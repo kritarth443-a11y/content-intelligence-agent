@@ -15,6 +15,7 @@ from app.services.clip_service import ClipService
 from app.services.health_service import HealthService
 from app.services.intelligence_service import IntelligenceService
 from app.services.project_service import ProjectService
+from app.services.publishing_service import PublishingService
 from app.services.transcript_service import TranscriptService
 from app.services.upload_service import UploadService
 from app.services.video_service import VideoService
@@ -120,6 +121,20 @@ def get_clip_service(
     settings: Settings = Depends(get_app_settings),
 ) -> ClipService:
     return ClipService(
+        session=session,
+        storage=storage,
+        dispatcher=dispatcher,
+        settings=settings,
+    )
+
+
+def get_publishing_service(
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    settings: Settings = Depends(get_app_settings),
+) -> PublishingService:
+    return PublishingService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,

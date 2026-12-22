@@ -26,6 +26,7 @@ VideoPurpose = Literal[
     "news_analysis",
     "general",
 ]
+PublishingVideoPurpose = VideoPurpose
 
 PublishingTone = Literal["neutral", "informative", "conversational", "direct"]
 PlatformLimitStatus = Literal["within_limit", "near_limit", "over_limit"]
