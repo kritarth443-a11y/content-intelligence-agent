@@ -335,6 +335,7 @@ async def download_exported_video(
             headers={
                 "Accept-Ranges": "bytes",
                 "Content-Range": f"bytes */{exc.total_size}",
+                "X-Content-Type-Options": "nosniff",
             },
         )
 
@@ -342,6 +343,7 @@ async def download_exported_video(
     headers: dict[str, str] = {
         "Accept-Ranges": "bytes",
         "Content-Disposition": f'{disposition}; filename="{descriptor.filename}"',
+        "X-Content-Type-Options": "nosniff",
     }
 
     if descriptor.byte_range is not None:

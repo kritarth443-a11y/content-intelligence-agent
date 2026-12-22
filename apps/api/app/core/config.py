@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,9 +19,14 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        populate_by_name=True,
     )
 
-    env: EnvironmentName = Field(default="development")
+    env: EnvironmentName = Field(
+        default="development",
+        validation_alias=AliasChoices("ENVIRONMENT", "ENV", "env"),
+    )
+    debug: bool = Field(default=False)
     app_name: str = Field(default="Content Intelligence Agent", min_length=1)
     api_version: str = Field(default="0.1.0", min_length=1)
     log_level: LogLevel = Field(default="INFO")
@@ -106,6 +111,10 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Mock providers and ALLOW_MOCK_PROVIDERS=true are strictly forbidden in ENV=production."
                 )
+            if self.debug:
+                raise ValueError("DEBUG=true is strictly forbidden in ENV=production.")
+            if self.storage_backend == "local":
+                raise ValueError("STORAGE_BACKEND=local is forbidden in ENV=production.")
             if "change_me_local_only" in self.database_url:
                 raise ValueError(
                     "Default placeholder DATABASE_URL credentials are forbidden in ENV=production."

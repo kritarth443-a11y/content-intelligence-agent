@@ -225,13 +225,16 @@ async def extract_style_blueprint(
             storage_key = str(ref["storage_key"])
             source_path = resolve_confined_storage_path(Path(storage_root), storage_key)
 
-            with TempMediaWorkspace(base_dir=temp_root, prefix="cia_style_ref_") as ws:
+            with TempMediaWorkspace(
+                video_id=ref["id"],
+                temp_root=temp_root,
+                prefix="cia_style_ref_",
+            ) as ws:
                 if "probe_runner" in ctx:
                     metadata = await ctx["probe_runner"](source_path, ref["file_size_bytes"])
                 else:
                     metadata = await run_ffprobe(
                         source_path,
-                        file_size_bytes=int(ref["file_size_bytes"]),
                         timeout_seconds=ffprobe_timeout,
                     )
 
@@ -248,7 +251,7 @@ async def extract_style_blueprint(
                     if "ephemeral_transcriber" in ctx:
                         segments = list(await ctx["ephemeral_transcriber"](source_path, metadata))
                     else:
-                        audio_out = ws.path_for("ref_audio.wav")
+                        audio_out = ws.artifacts_dir / "ref_audio.wav"
                         audio_res = await extract_audio_track(
                             source_path,
                             audio_out,
@@ -260,8 +263,10 @@ async def extract_style_blueprint(
                             try:
                                 tr_res = await backend.transcribe(
                                     TranscriptionRequest(
+                                        project_id=payload.blueprint_id,
+                                        video_id=uuid.UUID(str(ref["id"])),
                                         audio_path=audio_res.local_path,
-                                        audio_duration_ms=audio_res.duration_ms,
+                                        allowed_root=ws.root,
                                         vad_filter=bool(ctx.get("transcription_vad_filter", True)),
                                         timeout_seconds=transcribe_timeout,
                                     )

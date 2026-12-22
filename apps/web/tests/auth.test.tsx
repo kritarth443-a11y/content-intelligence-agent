@@ -112,14 +112,26 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
       const url = String(input);
       if (url.includes("/api/v1/auth/me")) {
         return new Response(
-          JSON.stringify({ error: { code: "authentication_required", message: "Sign in required." } }),
+          JSON.stringify({
+            error: { code: "authentication_required", message: "Sign in required." },
+          }),
           { status: 401, headers: { "Content-Type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ status: "ok", service: "api", version: "0.1.0", environment: "test", timestamp: "", dependencies: {} }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          status: "ok",
+          service: "api",
+          version: "0.1.0",
+          environment: "test",
+          timestamp: "",
+          dependencies: {},
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     });
 
     render(
@@ -155,11 +167,29 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ status: "ok", service: "api", version: "0.1.0", environment: "test", timestamp: "", dependencies: {} }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          status: "ok",
+          service: "api",
+          version: "0.1.0",
+          environment: "test",
+          timestamp: "",
+          dependencies: {},
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     });
+    const localStorage = {
+      length: 0,
+      getItem: vi.fn(),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+    };
+    Object.defineProperty(window, "localStorage", { configurable: true, value: localStorage });
 
     render(
       <AuthProvider skipInitialFetch>
@@ -167,10 +197,10 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
       </AuthProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText("Email address"), {
+    fireEvent.change(screen.getByLabelText(/^Email address/), {
       target: { value: "alex@studio.example" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "StrongPassword!123" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
@@ -181,7 +211,7 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
 
     expect(getApiCsrfToken()).toBe("csrf-live-token");
     expect(getApiWorkspaceId()).toBe("ws-1");
-    expect(window.localStorage.length).toBe(0);
+    expect(localStorage.setItem).not.toHaveBeenCalled();
     expect(fetchSpy).toHaveBeenCalled();
 
     cleanup();
@@ -207,15 +237,13 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
       </AuthProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Alex Rivera" } });
-    fireEvent.change(screen.getByLabelText("Email address"), {
+    fireEvent.change(screen.getByLabelText(/^Full name/), { target: { value: "Alex Rivera" } });
+    fireEvent.change(screen.getByLabelText(/^Email address/), {
       target: { value: "alex@studio.example" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "short" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
 
-    expect(
-      screen.getByText(/Password must be at least 10 characters/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Password must be at least 10 characters/i)).toBeInTheDocument();
   });
 });

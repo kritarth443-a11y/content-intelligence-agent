@@ -73,7 +73,7 @@ export const CLIP_SIGNAL_METADATA: Record<
     description: "Cohesion of the narrative arc from premise through resolution.",
   },
   opening_and_ending_quality: {
-    label: "Opening and ending quality",
+    label: "Opening & Ending Quality",
     description: "Cleanliness of sentence boundaries at clip entry and exit timestamps.",
   },
   duration_suitability: {

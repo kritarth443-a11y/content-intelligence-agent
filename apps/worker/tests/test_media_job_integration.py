@@ -77,6 +77,8 @@ class _FakeSession:
     async def execute(self, statement: object, params: dict[str, object] | None = None) -> _FakeExecResult:
         sql = str(statement)
         args = params or {}
+        if "SELECT p.workspace_id, w.deleted_at" in sql:
+            return _FakeExecResult(row=(self._state.get("workspace_id", uuid.uuid4()), None))
         if "SELECT status FROM processing_jobs" in sql:
             return _FakeExecResult(row=(self._state["job_status"],))
         if "UPDATE processing_jobs" in sql:

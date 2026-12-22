@@ -250,7 +250,10 @@ describe("Phase 11.5 StyleCoachView UI & Guardrails", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
-      if (url.includes("/api/v1/projects/proj-1/style-coaching") && (!init?.method || init.method === "GET")) {
+      if (
+        url.includes("/api/v1/projects/proj-1/style-coaching") &&
+        (!init?.method || init.method === "GET")
+      ) {
         return new Response(JSON.stringify({ total: 1, items: [COMPLETED_REPORT] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -261,7 +264,9 @@ describe("Phase 11.5 StyleCoachView UI & Guardrails", () => {
         return new Response(
           JSON.stringify({
             ...COMPLETED_REPORT,
-            timestamped_actions: [{ ...COMPLETED_REPORT.timestamped_actions[0], status: body.status }],
+            timestamped_actions: [
+              { ...COMPLETED_REPORT.timestamped_actions[0], status: body.status },
+            ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -294,7 +299,9 @@ describe("Phase 11.5 StyleCoachView UI & Guardrails", () => {
     // Generate Phase 9 Export Template
     fireEvent.click(screen.getByRole("button", { name: "Save as Export Template" }));
     await waitFor(() => {
-      expect(screen.getByText(/Punchy Explainer Preset/i)).toBeInTheDocument();
+      expect(
+        screen.getByText('Saved Phase 9 Export Template "Punchy Explainer Preset".'),
+      ).toBeInTheDocument();
     });
 
     // Switch to Coach My Video tab
@@ -354,6 +361,8 @@ describe("Phase 11.5 StyleCoachView UI & Guardrails", () => {
       expect(screen.getByText("Read-only role")).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "New Style Blueprint" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Extract Style Blueprint" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Extract Style Blueprint" }),
+    ).not.toBeInTheDocument();
   });
 });

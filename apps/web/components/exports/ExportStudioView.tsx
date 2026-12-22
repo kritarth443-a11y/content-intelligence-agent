@@ -79,27 +79,23 @@ export interface ExportStudioViewProps {
   initialClipId?: string;
 }
 
-function validateSubtitleCueList(
-  cues: ApiSubtitleCue[],
-  clipDurationMs: number,
-): string | null {
+function validateSubtitleCueList(cues: ApiSubtitleCue[], clipDurationMs: number): string | null {
   let prevEnd = 0;
-  for (let i = 0; i < cues.length; i += 1) {
-    const cue = cues[i];
+  for (const [index, cue] of cues.entries()) {
     if (!cue.text.trim()) {
-      return `Cue #${i + 1} cannot have empty text.`;
+      return `Cue #${index + 1} cannot have empty text.`;
     }
     if (cue.start_ms < 0) {
-      return `Cue #${i + 1} cannot start before 0ms.`;
+      return `Cue #${index + 1} cannot start before 0ms.`;
     }
     if (cue.end_ms <= cue.start_ms) {
-      return `Cue #${i + 1} end (${cue.end_ms}ms) must exceed start (${cue.start_ms}ms).`;
+      return `Cue #${index + 1} end (${cue.end_ms}ms) must exceed start (${cue.start_ms}ms).`;
     }
     if (cue.start_ms < prevEnd) {
-      return `Cue #${i + 1} (${cue.start_ms}ms) overlaps previous cue ending at ${prevEnd}ms.`;
+      return `Cue #${index + 1} (${cue.start_ms}ms) overlaps previous cue ending at ${prevEnd}ms.`;
     }
     if (clipDurationMs > 0 && cue.end_ms > clipDurationMs) {
-      return `Cue #${i + 1} end (${cue.end_ms}ms) exceeds clip duration (${clipDurationMs}ms).`;
+      return `Cue #${index + 1} end (${cue.end_ms}ms) exceeds clip duration (${clipDurationMs}ms).`;
     }
     prevEnd = cue.end_ms;
   }
@@ -166,8 +162,7 @@ export function ExportStudioView({
   const [resolution, setResolution] = useState<ApiExportResolution>("1080p");
   const [outputFormat, setOutputFormat] = useState<ApiExportOutputFormat>("mp4");
   const [qualityPreset, setQualityPreset] = useState<ApiExportQualityPreset>("standard");
-  const [backgroundStyle, setBackgroundStyle] =
-    useState<ApiExportBackgroundStyle>("crop_fill");
+  const [backgroundStyle, setBackgroundStyle] = useState<ApiExportBackgroundStyle>("crop_fill");
   const [backgroundColor, setBackgroundColor] = useState("#09090B");
   const [burnSubtitles, setBurnSubtitles] = useState(true);
   const [exportSrtSidecar, setExportSrtSidecar] = useState(true);
@@ -259,7 +254,7 @@ export function ExportStudioView({
     setWorkspaceError(null);
 
     Promise.all([
-      listProjects(controller.signal),
+      listProjects(undefined, controller.signal),
       listExportTemplates(controller.signal).catch(() => ({ total: 0, items: [] })),
       listBrandAssets(undefined, controller.signal).catch(() => ({ total: 0, items: [] })),
     ])
@@ -270,8 +265,9 @@ export function ExportStudioView({
         setProjects(projRes.items);
         setTemplates(tplRes.items);
         setBrandAssets(assetRes.items);
-        if (tplRes.items.length > 0 && !selectedTemplateId) {
-          applyTemplateConfig(tplRes.items[0]);
+        const firstTemplate = tplRes.items[0];
+        if (firstTemplate && !selectedTemplateId) {
+          applyTemplateConfig(firstTemplate);
         }
         setSelectedProjectId((curr) => {
           if (curr && projRes.items.some((p) => p.id === curr)) {
@@ -452,7 +448,9 @@ export function ExportStudioView({
   async function handleUploadBrandAsset(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!uploadAssetFile || !uploadAssetName.trim()) {
-      setActionError("Provide an asset name and select a valid PNG/JPG/WebP logo or MP4/MOV/WebM bumper.");
+      setActionError(
+        "Provide an asset name and select a valid PNG/JPG/WebP logo or MP4/MOV/WebM bumper.",
+      );
       return;
     }
     setIsUploadingAsset(true);
@@ -562,15 +560,13 @@ export function ExportStudioView({
   }
 
   function handleCueFieldChange(index: number, patch: Partial<ApiSubtitleCue>) {
-    setDraftCues((prev) =>
-      prev.map((cue, idx) => (idx === index ? { ...cue, ...patch } : cue)),
-    );
+    setDraftCues((prev) => prev.map((cue, idx) => (idx === index ? { ...cue, ...patch } : cue)));
     setSubtitlesDirty(true);
   }
 
   function handleAddCue() {
     const clipDuration = subtitleTrack?.clip_duration_ms ?? selectedClip?.duration_ms ?? 15000;
-    const lastEnd = draftCues.length > 0 ? draftCues[draftCues.length - 1].end_ms : 0;
+    const lastEnd = draftCues.at(-1)?.end_ms ?? 0;
     const startMs = Math.min(lastEnd, Math.max(0, clipDuration - 1000));
     const endMs = Math.min(clipDuration, startMs + 2000);
     if (endMs <= startMs) {
@@ -819,7 +815,10 @@ export function ExportStudioView({
 
         <div className="grid w-full gap-3 sm:grid-cols-3 lg:w-[44rem]">
           <div>
-            <label htmlFor={projectSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label
+              htmlFor={projectSelectId}
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
               Project
             </label>
             <select
@@ -845,7 +844,10 @@ export function ExportStudioView({
           </div>
 
           <div>
-            <label htmlFor={videoSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label
+              htmlFor={videoSelectId}
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
               Source Video
             </label>
             <select
@@ -870,7 +872,10 @@ export function ExportStudioView({
           </div>
 
           <div>
-            <label htmlFor={clipSelectId} className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label
+              htmlFor={clipSelectId}
+              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            >
               Approved Clip
             </label>
             <select
@@ -1007,8 +1012,8 @@ export function ExportStudioView({
                         >
                           <span className="rounded bg-black/70 px-2 py-1">
                             {captionStyle.uppercase
-                              ? draftCues[0].text.toUpperCase()
-                              : draftCues[0].text}
+                              ? (draftCues[0]?.text.toUpperCase() ?? "")
+                              : (draftCues[0]?.text ?? "")}
                           </span>
                         </div>
                       ) : null}
@@ -1068,7 +1073,8 @@ export function ExportStudioView({
                               {job.status}
                             </span>
                             <span className="font-mono text-zinc-200">
-                              {job.aspect_ratio} · {job.resolution} · {job.output_format.toUpperCase()}
+                              {job.aspect_ratio} · {job.resolution} ·{" "}
+                              {job.output_format.toUpperCase()}
                             </span>
                             <span className="text-zinc-400">({job.quality_preset})</span>
                           </div>
@@ -1082,15 +1088,16 @@ export function ExportStudioView({
                             <div className="flex items-center justify-between text-xs text-zinc-300">
                               <span>Stage: {job.current_stage.replace("_", " ")}</span>
                               <span className="font-mono">
-                                {job.progress_pct}%
-                                {job.fps ? ` · ${job.fps.toFixed(1)} fps` : ""}
+                                {job.progress_pct}%{job.fps ? ` · ${job.fps.toFixed(1)} fps` : ""}
                                 {job.eta_seconds !== null ? ` · ETA ${job.eta_seconds}s` : ""}
                               </span>
                             </div>
                             <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
                               <div
                                 className="h-full bg-indigo-500 transition-all"
-                                style={{ width: `${Math.min(100, Math.max(0, job.progress_pct))}%` }}
+                                style={{
+                                  width: `${Math.min(100, Math.max(0, job.progress_pct))}%`,
+                                }}
                               />
                             </div>
                           </div>
@@ -1343,9 +1350,7 @@ export function ExportStudioView({
                     <select
                       id={resolutionSelectId}
                       value={resolution}
-                      onChange={(event) =>
-                        setResolution(event.target.value as ApiExportResolution)
-                      }
+                      onChange={(event) => setResolution(event.target.value as ApiExportResolution)}
                       className="h-10 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100"
                     >
                       {RESOLUTION_OPTIONS.map((r) => (
@@ -1578,8 +1583,9 @@ export function ExportStudioView({
                       {subtitleTrack?.is_edited ? " · Edited" : ""}
                     </CardTitle>
                     <CardDescription>
-                      Clip-relative timestamps [0ms – {subtitleTrack?.clip_duration_ms ?? selectedClip.duration_ms}ms].
-                      Monotonic non-overlapping bounds enforced before save and burn-in.
+                      Clip-relative timestamps [0ms –{" "}
+                      {subtitleTrack?.clip_duration_ms ?? selectedClip.duration_ms}ms]. Monotonic
+                      non-overlapping bounds enforced before save and burn-in.
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1653,13 +1659,13 @@ export function ExportStudioView({
                           />
                         </div>
                         <div className="sm:col-span-7">
-                          <label className="mb-1 block text-[11px] text-zinc-400">Caption Text</label>
+                          <label className="mb-1 block text-[11px] text-zinc-400">
+                            Caption Text
+                          </label>
                           <input
                             type="text"
                             value={cue.text}
-                            onChange={(e) =>
-                              handleCueFieldChange(idx, { text: e.target.value })
-                            }
+                            onChange={(e) => handleCueFieldChange(idx, { text: e.target.value })}
                             className="h-9 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100"
                           />
                         </div>
@@ -1723,9 +1729,7 @@ export function ExportStudioView({
                     <select
                       id={logoPlacementSelectId}
                       value={logoPlacement}
-                      onChange={(e) =>
-                        setLogoPlacement(e.target.value as ApiExportLogoPlacement)
-                      }
+                      onChange={(e) => setLogoPlacement(e.target.value as ApiExportLogoPlacement)}
                       className="h-10 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100"
                     >
                       {LOGO_PLACEMENT_OPTIONS.map((opt) => (
@@ -1795,9 +1799,7 @@ export function ExportStudioView({
                     <select
                       id={assetTypeSelectId}
                       value={uploadAssetType}
-                      onChange={(e) =>
-                        setUploadAssetType(e.target.value as ApiBrandAssetType)
-                      }
+                      onChange={(e) => setUploadAssetType(e.target.value as ApiBrandAssetType)}
                       className="h-9 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100"
                     >
                       <option value="logo">Logo (PNG/JPG/WebP)</option>

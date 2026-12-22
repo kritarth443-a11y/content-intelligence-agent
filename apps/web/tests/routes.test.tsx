@@ -238,7 +238,9 @@ describe("Route pages", () => {
     const { unmount: unmountKnown } = render(knownElement);
 
     expect(screen.getByRole("heading", { level: 1, name: "Project proj-1" })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Pipeline Stage Progress" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Pipeline Stage Progress" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Extracted Video Metadata" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Recent Job Events Log" })).toBeInTheDocument();
     unmountKnown();
@@ -320,7 +322,9 @@ describe("Route pages", () => {
     );
 
     const { unmount } = render(<PublishingPage />);
-    expect(screen.getByRole("heading", { level: 1, name: "Publishing Studio" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Publishing Studio" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Phase 8 Live API")).toBeInTheDocument();
     unmount();
 
@@ -329,10 +333,12 @@ describe("Route pages", () => {
       searchParams: Promise.resolve({ project: "proj-1", video: "vid-1" }),
     });
     render(clipElement);
-    expect(screen.getByRole("heading", { level: 1, name: "Publishing Studio" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Publishing Studio" }),
+    ).toBeInTheDocument();
   });
 
-  it("renders ExportsPage wired to live Phase 9 Export Studio", () => {
+  it("renders ExportsPage wired to live Phase 9 Export Studio", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response(JSON.stringify({ items: [], total: 0 }), {
@@ -343,7 +349,9 @@ describe("Route pages", () => {
 
     render(<ExportsPage />);
 
-    expect(screen.getByRole("heading", { level: 1, name: "Video Export Studio" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Video Export Studio" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Phase 9 Export Studio")).toBeInTheDocument();
     expect(screen.getByLabelText("Approved Clip")).toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DashboardView } from "@/components/dashboard";
 import { ProjectsView } from "@/components/projects";
 import { DevPreviewProvider, useDevPreview } from "@/components/shell";
@@ -56,13 +56,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function makeApiProject(overrides?: Partial<{
-  id: string;
-  title: string;
-  description: string;
-  video_count: number;
-  latest_job_status: "uploaded" | "queued" | "processing" | "completed" | "failed" | "cancelled" | "retrying" | null;
-}>) {
+function makeApiProject(
+  overrides?: Partial<{
+    id: string;
+    title: string;
+    description: string;
+    video_count: number;
+    latest_job_status:
+      | "uploaded"
+      | "queued"
+      | "processing"
+      | "completed"
+      | "failed"
+      | "cancelled"
+      | "retrying"
+      | null;
+  }>,
+) {
   return {
     id: overrides?.id ?? "proj-1",
     workspace_id: "ws-1",

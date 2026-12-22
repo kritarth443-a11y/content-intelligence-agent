@@ -159,7 +159,7 @@ async def _fail_permanently(
             """
             UPDATE processing_jobs
             SET status = 'failed', stage = 'failed', error_code = :error_code,
-                error_message = :error_message, completed_at = :now, updated_at = :now
+                error_detail = :error_message, completed_at = :now, updated_at = :now
             WHERE id = :job_id
             """
         ),
@@ -459,7 +459,7 @@ async def discover_video_clips(ctx: dict[str, Any], raw_payload: dict[str, Any])
                             """
                             UPDATE processing_jobs
                             SET status = 'retrying', stage = 'retrying', error_code = :code,
-                                error_message = :msg, updated_at = :now
+                                error_detail = :msg, updated_at = :now
                             WHERE id = :job_id
                             """
                         ),
@@ -619,7 +619,7 @@ async def discover_video_clips(ctx: dict[str, Any], raw_payload: dict[str, Any])
                     """
                     UPDATE processing_jobs
                     SET status = 'completed', stage = 'completed', percent = 100,
-                        error_code = NULL, error_message = NULL,
+                        error_code = NULL, error_detail = NULL,
                         completed_at = :now, updated_at = :now
                     WHERE id = :job_id
                     """

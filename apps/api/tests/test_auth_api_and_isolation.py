@@ -46,6 +46,43 @@ _HAS_PYDANTIC_SETTINGS = importlib.util.find_spec("pydantic_settings") is not No
 
 
 class Phase10RouteAuditAndContractsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_job_events_resolve_the_authenticated_workspace(self) -> None:
+        from app.domain.tenant import TenantContext
+        from app.services.video_service import VideoService
+
+        user_id = uuid.uuid4()
+        workspace_id = uuid.uuid4()
+        job_id = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        event = SimpleNamespace(
+            id=uuid.uuid4(),
+            job_id=job_id,
+            video_id=uuid.uuid4(),
+            status="completed",
+            stage="completed",
+            message="Metadata extraction completed.",
+            detail_json={},
+            created_at=now,
+        )
+        session = AsyncMock()
+        session.execute = AsyncMock(
+            side_effect=[
+                _FakeResult(single=job_id),
+                _FakeResult(items=[event]),
+            ]
+        )
+        service = VideoService(
+            session,
+            storage=None,  # type: ignore[arg-type]
+            tenant=TenantContext(user_id=user_id, workspace_id=workspace_id, role="owner"),
+        )
+
+        result = await service.list_job_events(job_id)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].job_id, job_id)
+        self.assertEqual(session.execute.await_count, 2)
+
     def test_zero_worker_imports_and_all_phase3_to_9_routers_enforce_rbac(self) -> None:
         app_dir = API_ROOT / "app"
         for py_file in app_dir.rglob("*.py"):
@@ -159,6 +196,42 @@ class _FakeResult:
 
 @unittest.skipUnless(_HAS_PYDANTIC_SETTINGS, "pydantic_settings required for Settings & AuthService tests")
 class Phase10AuthServiceAndProductionGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_registration_flushes_user_before_audit_log(self) -> None:
+        from app.core.config import Settings
+        from app.services.auth_service import AuthService
+        from app.services.billing import NoOpBillingProvider
+        from app.services.email import InMemoryEmailProvider
+
+        events: list[str] = []
+        session = AsyncMock()
+        session.add = lambda obj: events.append(type(obj).__name__)
+        session.add_all = lambda objects: events.extend(
+            type(obj).__name__ for obj in objects
+        )
+        session.execute = AsyncMock(return_value=_FakeResult(items=[]))
+        session.flush = AsyncMock(side_effect=lambda: events.append("flush"))
+        session.commit = AsyncMock()
+
+        service = AuthService(
+            session=session,
+            settings=Settings(env="test", auth_mode="strict"),
+            email_provider=InMemoryEmailProvider(),
+            billing_provider=NoOpBillingProvider(),
+        )
+        service.build_me_response = AsyncMock(return_value=SimpleNamespace())  # type: ignore[method-assign]
+
+        await service.register(
+            RegisterRequest(
+                email="new-creator@example.com",
+                password="SecureCreator#5482Growth",
+                full_name="New Creator",
+            ),
+            user_agent="test",
+            ip_prefix="127.0.0.0/24",
+        )
+
+        self.assertLess(events.index("flush"), events.index("SecurityAuditLog"))
+
     def test_production_blocks_dev_bypass_at_settings_and_runtime_guard(self) -> None:
         from app.api.deps_auth import assert_auth_config_safe_for_env
         from app.core.config import Settings

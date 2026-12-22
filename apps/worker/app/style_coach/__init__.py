@@ -4,6 +4,7 @@ from app.style_coach.gap_analysis import (
     ALIGNMENT_DIMENSION_WEIGHTS,
     analyze_style_gaps,
 )
+from app.style_coach.engine import StyleCoachEngine, StyleCoachEngineConfig
 from app.style_coach.heuristic import (
     build_heuristic_coaching_output,
     build_heuristic_narrative_profile,
@@ -59,6 +60,8 @@ __all__ = [
     "QuantitativeStyleProfile",
     "RangeSummary",
     "STANDARD_LIMITATIONS_DISCLOSURE",
+    "StyleCoachEngine",
+    "StyleCoachEngineConfig",
     "StyleCoachingLLMOutput",
     "TimeRangeMs",
     "TimestampedCoachingAction",

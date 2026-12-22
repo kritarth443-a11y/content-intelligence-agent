@@ -229,8 +229,8 @@ def upgrade() -> None:
         sa.column("max_monthly_llm_cost_usd", sa.Numeric),
         sa.column("display_price_monthly_cents", sa.Integer),
         sa.column("currency", sa.String),
-        sa.column("created_at", sa.DateTime),
-        sa.column("updated_at", sa.DateTime),
+        sa.column("created_at", sa.DateTime(timezone=True)),
+        sa.column("updated_at", sa.DateTime(timezone=True)),
     )
     op.bulk_insert(
         plan_table,

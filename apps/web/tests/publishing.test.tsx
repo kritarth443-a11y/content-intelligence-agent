@@ -61,7 +61,8 @@ function makeClipCandidate(reviewStatus: "pending" | "approved" | "rejected", id
     duration_ms: 30000,
     title_hint: "Audio Extraction Checklist",
     opening_hook_excerpt: "Always extract 16 kHz mono WAV before running Whisper.",
-    transcript_excerpt: "Always extract 16 kHz mono WAV before running Whisper to keep timing stable.",
+    transcript_excerpt:
+      "Always extract 16 kHz mono WAV before running Whisper to keep timing stable.",
     segment_ids: ["seg-1"],
     structure_markers: {
       opening_start_ms: 5000,
@@ -158,9 +159,21 @@ function makePublishingPackage(overrides?: Record<string, unknown>) {
     ],
     captions: {
       short: { text: "Short grounded caption.", char_count: 23, grounded_segment_ids: ["seg-1"] },
-      long: { text: "Long detailed workflow caption.", char_count: 31, grounded_segment_ids: ["seg-1"] },
-      informative: { text: "Informative audio prep breakdown.", char_count: 33, grounded_segment_ids: ["seg-1"] },
-      conversational: { text: "How do you normalize audio streams?", char_count: 35, grounded_segment_ids: ["seg-1"] },
+      long: {
+        text: "Long detailed workflow caption.",
+        char_count: 31,
+        grounded_segment_ids: ["seg-1"],
+      },
+      informative: {
+        text: "Informative audio prep breakdown.",
+        char_count: 33,
+        grounded_segment_ids: ["seg-1"],
+      },
+      conversational: {
+        text: "How do you normalize audio streams?",
+        char_count: 35,
+        grounded_segment_ids: ["seg-1"],
+      },
       platform_specific: {
         youtube_shorts: {
           platform: "youtube_shorts",
@@ -231,11 +244,51 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
       if (url.endsWith("/api/v1/projects/proj-1/videos")) {
         return jsonResponse({
           total: 1,
-          items: [{ id: "vid-1", project_id: "proj-1", original_filename: "master.mp4", status: "completed", metadata: { duration_ms: 60000 } }],
+          items: [
+            {
+              id: "vid-1",
+              project_id: "proj-1",
+              original_filename: "master.mp4",
+              status: "completed",
+              metadata: { duration_ms: 60000 },
+            },
+          ],
         });
       }
       if (url.includes("/clips/usage")) {
-        return jsonResponse({ video_id: "vid-1", call_count: 0, total_input_tokens: 0, total_output_tokens: 0, total_estimated_cost_usd: "0", by_stage: [], records: [] });
+        return jsonResponse({
+          video_id: "vid-1",
+          call_count: 0,
+          total_input_tokens: 0,
+          total_output_tokens: 0,
+          total_estimated_cost_usd: "0",
+          by_stage: [],
+          records: [],
+        });
+      }
+      if (url.includes("/clips/status")) {
+        return jsonResponse({
+          clip_run_id: "run-1",
+          workspace_id: "ws-1",
+          project_id: "proj-1",
+          video_id: "vid-1",
+          transcript_id: "tr-1",
+          status: "completed",
+          provider: "fake",
+          model: "fake-clips-v1",
+          prompt_version: "p7-v1",
+          schema_version: "1.0.0",
+          source_mode: "analysis_plus_transcript",
+          target_min_duration_ms: 20000,
+          target_max_duration_ms: 60000,
+          max_candidates: 12,
+          candidate_count: 2,
+          suppressed_count: 0,
+          rubric_weights: {},
+          warnings: [],
+          created_at: "2026-12-22T00:00:00Z",
+          updated_at: "2026-12-22T00:00:00Z",
+        });
       }
       if (url.includes("/clips")) {
         return jsonResponse({
@@ -291,8 +344,14 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
     const writeText = stubClipboard();
     const createObjectUrlSpy = vi.fn(() => "blob:mock-url");
     const revokeObjectUrlSpy = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectUrlSpy });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectUrlSpy });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectUrlSpy,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: revokeObjectUrlSpy,
+    });
 
     let pkgState: Record<string, unknown> | null = null;
     let pollStageCount = 0;
@@ -302,16 +361,31 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
       const method = init?.method ?? "GET";
 
       if (url.endsWith("/api/v1/projects")) {
-        return jsonResponse({ total: 1, items: [{ id: "proj-1", workspace_id: "ws-1", title: "Demo Project" }] });
+        return jsonResponse({
+          total: 1,
+          items: [{ id: "proj-1", workspace_id: "ws-1", title: "Demo Project" }],
+        });
       }
       if (url.endsWith("/api/v1/projects/proj-1/videos")) {
         return jsonResponse({
           total: 1,
-          items: [{ id: "vid-1", project_id: "proj-1", original_filename: "master.mp4", status: "completed" }],
+          items: [
+            {
+              id: "vid-1",
+              project_id: "proj-1",
+              original_filename: "master.mp4",
+              status: "completed",
+            },
+          ],
         });
       }
       if (url.endsWith("/api/v1/projects/proj-1/publishing")) {
-        return jsonResponse({ project_id: "proj-1", total: pkgState ? 1 : 0, approved_count: pkgState?.approval_status === "approved" ? 1 : 0, items: pkgState ? [pkgState] : [] });
+        return jsonResponse({
+          project_id: "proj-1",
+          total: pkgState ? 1 : 0,
+          approved_count: pkgState?.approval_status === "approved" ? 1 : 0,
+          items: pkgState ? [pkgState] : [],
+        });
       }
       if (url.includes("/api/v1/videos/vid-1/clips")) {
         return jsonResponse({
@@ -323,35 +397,45 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
       }
       if (url.endsWith("/api/v1/clips/clip-1/publishing/generate") && method === "POST") {
         pkgState = makePublishingPackage({ status: "queued", job_stage: "queued", job_percent: 0 });
-        return jsonResponse({
-          publishing_package_id: "pkg-1",
-          clip_id: "clip-1",
-          video_id: "vid-1",
-          project_id: "proj-1",
-          job_id: "job-pub-1",
-          status: "queued",
-          mode: "full",
-          section_key: null,
-          already_queued: false,
-        }, 202);
+        return jsonResponse(
+          {
+            publishing_package_id: "pkg-1",
+            clip_id: "clip-1",
+            video_id: "vid-1",
+            project_id: "proj-1",
+            job_id: "job-pub-1",
+            status: "queued",
+            mode: "full",
+            section_key: null,
+            already_queued: false,
+          },
+          202,
+        );
       }
       if (url.endsWith("/api/v1/clips/clip-1/publishing/regenerate") && method === "POST") {
         const body = JSON.parse(String(init?.body ?? "{}")) as { overwrite_user_edits?: boolean };
         if (!body.overwrite_user_edits) {
           return jsonResponse({ error: { code: "user_edits_conflict", message: "Edited" } }, 409);
         }
-        pkgState = makePublishingPackage({ revision_number: 3, user_edited_sections: [], is_edited: false });
-        return jsonResponse({
-          publishing_package_id: "pkg-1",
-          clip_id: "clip-1",
-          video_id: "vid-1",
-          project_id: "proj-1",
-          job_id: "job-pub-2",
-          status: "completed",
-          mode: "section",
-          section_key: "hooks",
-          already_queued: false,
-        }, 202);
+        pkgState = makePublishingPackage({
+          revision_number: 3,
+          user_edited_sections: [],
+          is_edited: false,
+        });
+        return jsonResponse(
+          {
+            publishing_package_id: "pkg-1",
+            clip_id: "clip-1",
+            video_id: "vid-1",
+            project_id: "proj-1",
+            job_id: "job-pub-2",
+            status: "completed",
+            mode: "section",
+            section_key: "hooks",
+            already_queued: false,
+          },
+          202,
+        );
       }
       if (url.endsWith("/api/v1/clips/clip-1/publishing/revisions")) {
         return jsonResponse({
@@ -359,7 +443,18 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
           clip_id: "clip-1",
           total: pkgState ? 1 : 0,
           items: pkgState
-            ? [{ id: "rev-1", publishing_package_id: "pkg-1", revision_number: 1, change_type: "ai_generated", changed_sections: ["hooks"], snapshot: {}, note: "Initial", created_at: "2026-12-22T00:00:00Z" }]
+            ? [
+                {
+                  id: "rev-1",
+                  publishing_package_id: "pkg-1",
+                  revision_number: 1,
+                  change_type: "ai_generated",
+                  changed_sections: ["hooks"],
+                  snapshot: {},
+                  note: "Initial",
+                  created_at: "2026-12-22T00:00:00Z",
+                },
+              ]
             : [],
         });
       }
@@ -377,7 +472,10 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
         });
       }
       if (url.endsWith("/api/v1/clips/clip-1/publishing/approval") && method === "POST") {
-        const body = JSON.parse(String(init?.body ?? "{}")) as { approval_status: string; acknowledge_warnings?: boolean };
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          approval_status: string;
+          acknowledge_warnings?: boolean;
+        };
         pkgState = makePublishingPackage({
           ...(pkgState ?? {}),
           approval_status: body.approval_status,
@@ -415,7 +513,10 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
       }
       if (url.endsWith("/api/v1/clips/clip-1/publishing") && method === "GET") {
         if (!pkgState) {
-          return jsonResponse({ error: { code: "publishing_package_not_found", message: "Not generated" } }, 404);
+          return jsonResponse(
+            { error: { code: "publishing_package_not_found", message: "Not generated" } },
+            404,
+          );
         }
         if (pkgState.status === "queued") {
           pollStageCount += 1;
@@ -473,11 +574,17 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Long" }));
     expect(screen.getByLabelText("long caption")).toHaveValue("Long detailed workflow caption.");
     fireEvent.click(screen.getByRole("tab", { name: "Informative" }));
-    expect(screen.getByLabelText("informative caption")).toHaveValue("Informative audio prep breakdown.");
+    expect(screen.getByLabelText("informative caption")).toHaveValue(
+      "Informative audio prep breakdown.",
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Conversational" }));
-    expect(screen.getByLabelText("conversational caption")).toHaveValue("How do you normalize audio streams?");
+    expect(screen.getByLabelText("conversational caption")).toHaveValue(
+      "How do you normalize audio streams?",
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Platform-Specific" }));
-    expect(screen.getByLabelText("YouTube Shorts platform caption")).toHaveValue("YouTube Shorts grounded caption.");
+    expect(screen.getByLabelText("YouTube Shorts platform caption")).toHaveValue(
+      "YouTube Shorts grounded caption.",
+    );
 
     // Edit Hook -> Dirty indicator + Save Draft
     const hookInput = screen.getByLabelText(/Hook 1/i);
@@ -543,7 +650,9 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
   it.each(["loading", "empty", "error"] as const)(
     "honors DevPreviewProvider %s state on PublishingView",
     (state) => {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({ items: [], total: 0 }));
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        jsonResponse({ items: [], total: 0 }),
+      );
 
       render(
         <DevPreviewProvider initialState={state}>
@@ -554,7 +663,9 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
       if (state === "loading") {
         expect(screen.getByText(/Loading Publishing Studio/i)).toBeInTheDocument();
       } else if (state === "empty") {
-        expect(screen.getByText(/No publishing packages in empty preview mode/i)).toBeInTheDocument();
+        expect(
+          screen.getByText(/No publishing packages in empty preview mode/i),
+        ).toBeInTheDocument();
       } else {
         expect(screen.getByText(/Unable to load Publishing Studio/i)).toBeInTheDocument();
       }

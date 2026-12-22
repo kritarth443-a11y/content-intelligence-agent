@@ -6,7 +6,7 @@ import { BillingQuotasTab } from "@/components/settings/BillingQuotasTab";
 import { ProfileSecurityTab } from "@/components/settings/ProfileSecurityTab";
 import { WorkspaceMembersTab } from "@/components/settings/WorkspaceMembersTab";
 import { useDevPreview } from "@/components/shell";
-import { HealthStatusCard } from "@/components/system";
+import { HealthStatusCard } from "@/components/HealthStatusCard";
 import {
   Button,
   Card,
@@ -21,10 +21,7 @@ import {
   LoadingState,
   SuccessBanner,
 } from "@/components/ui";
-import {
-  DEV_FIXTURE_DEFAULT_SETTINGS,
-  DEV_FIXTURE_WORKSPACE_PROFILE,
-} from "@/lib/dev-fixtures";
+import { DEV_FIXTURE_DEFAULT_SETTINGS, DEV_FIXTURE_WORKSPACE_PROFILE } from "@/lib/dev-fixtures";
 import type {
   AspectRatioOption,
   SubtitlePosition,
@@ -53,14 +50,14 @@ const ASPECT_RATIO_OPTIONS: { value: AspectRatioOption; label: string }[] = [
 ];
 
 const SUBTITLE_STYLE_OPTIONS: { value: SubtitleStylePreset; label: string }[] = [
-  { value: "clean", label: "Clean Minimal" },
-  { value: "bold-highlight", label: "Bold Keyword Highlight" },
-  { value: "minimal", label: "Subtle Caption Bar" },
+  { value: "clean_sans", label: "Clean Minimal" },
+  { value: "bold_creator", label: "Bold Keyword Highlight" },
+  { value: "minimal_caption", label: "Subtle Caption Bar" },
 ];
 
 const SUBTITLE_POSITION_OPTIONS: { value: SubtitlePosition; label: string }[] = [
   { value: "bottom", label: "Bottom Safe Zone" },
-  { value: "center", label: "Lower Center" },
+  { value: "middle", label: "Lower Center" },
 ];
 
 function validateClipLengthBounds(
@@ -176,8 +173,8 @@ export function SettingsView() {
         Workspace Settings
       </h1>
       <p className="mt-1 text-sm text-zinc-400">
-        Manage your profile, security sessions, workspace team access, plan quotas, and default
-        clip formatting presets.
+        Manage your profile, security sessions, workspace team access, plan quotas, and default clip
+        formatting presets.
       </p>
     </div>
   );

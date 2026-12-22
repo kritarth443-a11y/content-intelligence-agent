@@ -169,7 +169,7 @@ async def generate_style_coaching_report(
                 session,
                 video_id=payload.video_id,
                 project_id=payload.project_id,
-                workspace_id=payload.workspace_id,
+                expected_workspace_id=payload.workspace_id,
             )
 
             report_row = (
@@ -211,7 +211,7 @@ async def generate_style_coaching_report(
                 await session.execute(
                     text(
                         """
-                        SELECT storage_key, file_size_bytes, duration_ms, width, height, fps, has_audio, bitrate_kbps, video_codec, audio_codec, audio_channels, audio_sample_rate, aspect_ratio
+                        SELECT id, storage_key, file_size_bytes, duration_ms, width, height, fps, has_audio, bitrate_kbps, video_codec, audio_codec, audio_channels, audio_sample_rate, aspect_ratio
                         FROM videos
                         WHERE id = :video_id AND project_id = :project_id
                         """
@@ -295,7 +295,11 @@ async def generate_style_coaching_report(
 
     try:
         source_path = resolve_confined_storage_path(Path(storage_root), str(video_row["storage_key"]))
-        with TempMediaWorkspace(base_dir=temp_root, prefix="cia_style_coach_"):
+        with TempMediaWorkspace(
+            video_id=video_row["id"],
+            temp_root=temp_root,
+            prefix="cia_style_coach_",
+        ):
             if "probe_runner" in ctx:
                 metadata = await ctx["probe_runner"](source_path, video_row["file_size_bytes"])
             elif video_row["duration_ms"] and video_row["width"] and video_row["height"]:
@@ -318,7 +322,6 @@ async def generate_style_coaching_report(
             else:
                 metadata = await run_ffprobe(
                     source_path,
-                    file_size_bytes=int(video_row["file_size_bytes"] or 0),
                     timeout_seconds=ffprobe_timeout,
                 )
 

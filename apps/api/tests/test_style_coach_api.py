@@ -39,6 +39,8 @@ from app.infrastructure.db.models import (
     Transcript,
     Video,
 )
+from app.domain.jobs import ExtractStyleBlueprintJobPayload
+from app.infrastructure.queue.arq_client import ArqJobDispatcher
 from app.infrastructure.storage.base import StorageBackend
 from app.services.style_coach_service import StyleCoachService
 
@@ -94,6 +96,36 @@ class _FakeDispatcher:
     async def enqueue_generate_style_coaching(self, payload):
         self.coaching_jobs.append(payload)
         return SimpleNamespace(job_id=str(payload.job_id))
+
+
+class ArqStyleBlueprintDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_each_allowed_extraction_retry_gets_a_fresh_arq_job_id(self) -> None:
+        class _Pool:
+            def __init__(self) -> None:
+                self.job_ids: list[str] = []
+
+            async def enqueue_job(self, _name, _payload, *, _job_id):
+                self.job_ids.append(_job_id)
+                return SimpleNamespace(job_id=_job_id)
+
+        pool = _Pool()
+
+        class _QueueManager:
+            async def get_pool(self):
+                return pool
+
+        dispatcher = ArqJobDispatcher(_QueueManager())  # type: ignore[arg-type]
+        payload = ExtractStyleBlueprintJobPayload(
+            blueprint_id=uuid.uuid4(),
+            workspace_id=uuid.uuid4(),
+            use_heuristic_fallback=True,
+        )
+
+        first = await dispatcher.enqueue_extract_style_blueprint(payload)
+        second = await dispatcher.enqueue_extract_style_blueprint(payload)
+
+        self.assertNotEqual(first.job_id, second.job_id)
+        self.assertEqual(pool.job_ids, [first.job_id, second.job_id])
 
 
 class _ScalarResult:

@@ -23,6 +23,13 @@ def _json_type() -> sa.JSON:
 
 
 def upgrade() -> None:
+    op.alter_column(
+        "alembic_version",
+        "version_num",
+        existing_type=sa.String(length=32),
+        type_=sa.String(length=128),
+        existing_nullable=False,
+    )
     op.create_table(
         "content_analyses",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),

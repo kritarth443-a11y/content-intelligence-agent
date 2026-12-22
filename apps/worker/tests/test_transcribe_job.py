@@ -43,6 +43,8 @@ class _FakeSession:
     async def execute(self, statement: object, params: dict[str, object] | None = None) -> _FakeExecResult:
         sql = str(statement)
         args = params or {}
+        if "SELECT p.workspace_id, w.deleted_at" in sql:
+            return _FakeExecResult(row=(self._state.get("workspace_id", uuid.uuid4()), None))
         if "SELECT status FROM processing_jobs" in sql:
             return _FakeExecResult(row=(self._state["job_status"],))
         if "SELECT id, storage_key FROM video_assets" in sql:
@@ -221,14 +223,16 @@ class WorkerTranscribeJobTests(unittest.IsolatedAsyncioTestCase):
                 "events": [],
                 "segments": [],
             }
+            empty_backend = AsyncMock()
+            empty_backend.transcribe = AsyncMock(side_effect=EmptySpeechError("silence"))
+            empty_backend.provider_name = "fake"
+            empty_backend.model_name = "deterministic"
             ctx_empty = {
                 "job_try": 1,
                 "max_tries": 3,
                 "storage_root": str(storage_root),
                 "db_session_factory": lambda: _FakeSession(state_empty),
-                "transcription_backend": AsyncMock(
-                    transcribe=AsyncMock(side_effect=EmptySpeechError("silence"))
-                ),
+                "transcription_backend": empty_backend,
             }
             empty_res = await transcribe_video_audio(ctx_empty, payload)
             self.assertEqual(empty_res["status"], "completed")

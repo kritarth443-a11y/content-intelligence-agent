@@ -185,6 +185,26 @@ class PromptSecurityAndClipEngineTests(unittest.IsolatedAsyncioTestCase):
             create_llm_provider("fake", env="production")
 
 
+class ProcessingJobSqlContractTests(unittest.TestCase):
+    def test_worker_updates_use_processing_job_error_detail_column(self) -> None:
+        for filename in ("discover_clips.py", "generate_publishing.py", "render_export.py"):
+            source = (WORKER_ROOT / "app" / "jobs" / filename).read_text(encoding="utf-8")
+            lines = source.splitlines()
+            for index, line in enumerate(lines):
+                if "UPDATE processing_jobs" not in line:
+                    continue
+                statement = []
+                for statement_line in lines[index:]:
+                    statement.append(statement_line)
+                    if "WHERE id = :job_id" in statement_line:
+                        break
+                sql = "\n".join(statement)
+                self.assertNotIn("error_message =", sql, filename)
+                self.assertNotIn("attempts =", sql, filename)
+                if "error_code" in sql:
+                    self.assertIn("error_detail", sql, filename)
+
+
 class _FakeSession:
     def __init__(self) -> None:
         self.statements: list[str] = []

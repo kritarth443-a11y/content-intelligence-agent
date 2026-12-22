@@ -342,9 +342,10 @@ class PublishingPromptAndEngineTests(unittest.IsolatedAsyncioTestCase):
 
 
 class _FakeSession:
-    def __init__(self, results: list[object]) -> None:
+    def __init__(self, results: list[object], workspace_id: uuid.UUID | None = None) -> None:
         self._results = list(results)
         self.statements: list[tuple[str, object]] = []
+        self.workspace_id = workspace_id
 
     def begin(self) -> _FakeSession:
         return self
@@ -356,8 +357,13 @@ class _FakeSession:
         return None
 
     async def execute(self, stmt: object, params: object = None) -> AsyncMock:
-        self.statements.append((str(stmt), params))
+        sql = str(stmt)
+        self.statements.append((sql, params))
         res = AsyncMock()
+        if "SELECT p.workspace_id, w.deleted_at" in sql:
+            res.first = lambda: (self.workspace_id or uuid.uuid4(), None)
+            res.fetchall = lambda: []
+            return res
         val = self._results.pop(0) if self._results else None
         res.first = lambda: val
         res.fetchall = lambda: val if isinstance(val, list) else []
@@ -390,11 +396,13 @@ class GeneratePublishingJobTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(skipped.get("skipped"))
 
+        workspace_id = uuid.uuid4()
         pending_clip_sess = _FakeSession(
             [
                 ("queued",),
                 ("pending", "Clip Title", "Hook", "Excerpt", ["seg-1"]),
-            ]
+            ],
+            workspace_id=workspace_id,
         )
         failed = await generate_clip_publishing(
             {"db_session_factory": lambda: pending_clip_sess},
@@ -404,7 +412,7 @@ class GeneratePublishingJobTests(unittest.IsolatedAsyncioTestCase):
                 "clip_id": str(uuid.uuid4()),
                 "video_id": str(uuid.uuid4()),
                 "project_id": str(uuid.uuid4()),
-                "workspace_id": str(uuid.uuid4()),
+                "workspace_id": str(workspace_id),
                 "transcript_id": str(uuid.uuid4()),
             },
         )
