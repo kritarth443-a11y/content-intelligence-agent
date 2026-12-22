@@ -24,9 +24,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.ingestion import (
     AnalysisStatus,
+    BrandAssetType,
     ClipReviewStatus,
     ClipRunStatus,
     ClipSourceType,
+    ExportAspectRatio,
+    ExportBackgroundStyle,
+    ExportJobStatus,
+    ExportLogoPlacement,
+    ExportOutputFormat,
+    ExportQualityPreset,
+    ExportResolution,
     PipelineJobStatus,
     PublishingApprovalStatus,
     PublishingChangeType,
@@ -831,5 +839,278 @@ class PublishingRevision(Base):
     )
 
     publishing_package: Mapped[PublishingPackage] = relationship(back_populates="revisions")
+
+
+class BrandAsset(Base):
+    """Workspace-scoped creator branding assets (logos, intro clips, outro clips)."""
+
+    __tablename__ = "brand_assets"
+    __table_args__ = (
+        CheckConstraint(
+            f"asset_type IN ('{BrandAssetType.LOGO.value}', "
+            f"'{BrandAssetType.INTRO.value}', '{BrandAssetType.OUTRO.value}')",
+            name="brand_assets_type_valid",
+        ),
+        CheckConstraint("file_size_bytes > 0", name="brand_assets_size_positive"),
+        Index("ix_brand_assets_workspace_id", "workspace_id"),
+        Index("ix_brand_assets_project_id", "project_id"),
+        Index("ix_brand_assets_asset_type", "asset_type"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    asset_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    has_audio: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class ExportTemplate(Base):
+    """Built-in system or workspace-owned export styling, layout, and branding template."""
+
+    __tablename__ = "export_templates"
+    __table_args__ = (
+        CheckConstraint(
+            f"aspect_ratio IN ('{ExportAspectRatio.VERTICAL_9_16.value}', "
+            f"'{ExportAspectRatio.LANDSCAPE_16_9.value}', '{ExportAspectRatio.SQUARE_1_1.value}')",
+            name="export_templates_aspect_ratio_valid",
+        ),
+        CheckConstraint(
+            f"background_style IN ('{ExportBackgroundStyle.CROP_FILL.value}', "
+            f"'{ExportBackgroundStyle.FIT_SOLID.value}', '{ExportBackgroundStyle.FIT_BLUR.value}')",
+            name="export_templates_background_style_valid",
+        ),
+        CheckConstraint(
+            f"logo_placement IN ('{ExportLogoPlacement.NONE.value}', "
+            f"'{ExportLogoPlacement.TOP_LEFT.value}', '{ExportLogoPlacement.TOP_RIGHT.value}', "
+            f"'{ExportLogoPlacement.BOTTOM_LEFT.value}', '{ExportLogoPlacement.BOTTOM_RIGHT.value}')",
+            name="export_templates_logo_placement_valid",
+        ),
+        CheckConstraint(
+            "logo_opacity >= 0.1 AND logo_opacity <= 1.0",
+            name="export_templates_logo_opacity_range",
+        ),
+        CheckConstraint(
+            "logo_scale_pct >= 5 AND logo_scale_pct <= 35",
+            name="export_templates_logo_scale_range",
+        ),
+        CheckConstraint("logo_margin_px >= 0 AND logo_margin_px <= 200", name="export_templates_logo_margin_range"),
+        CheckConstraint("audio_fade_ms >= 0 AND audio_fade_ms <= 5000", name="export_templates_audio_fade_range"),
+        Index("ix_export_templates_workspace_id", "workspace_id"),
+        Index("ix_export_templates_is_system", "is_system"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=True
+    )
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    aspect_ratio: Mapped[str] = mapped_column(
+        String(16), default=ExportAspectRatio.VERTICAL_9_16.value, nullable=False
+    )
+    background_style: Mapped[str] = mapped_column(
+        String(24), default=ExportBackgroundStyle.CROP_FILL.value, nullable=False
+    )
+    background_color: Mapped[str] = mapped_column(String(7), default="#09090B", nullable=False)
+    caption_style: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    logo_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("brand_assets.id", ondelete="SET NULL"), nullable=True
+    )
+    logo_placement: Mapped[str] = mapped_column(
+        String(24), default=ExportLogoPlacement.NONE.value, nullable=False
+    )
+    logo_opacity: Mapped[float] = mapped_column(Float, default=0.85, nullable=False)
+    logo_scale_pct: Mapped[int] = mapped_column(Integer, default=14, nullable=False)
+    logo_margin_px: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    intro_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("brand_assets.id", ondelete="SET NULL"), nullable=True
+    )
+    outro_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("brand_assets.id", ondelete="SET NULL"), nullable=True
+    )
+    audio_normalize: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    audio_fade_ms: Mapped[int] = mapped_column(Integer, default=150, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class SubtitleTrack(Base):
+    """Clip-relative editable subtitle cues with reversible baseline transcript snapshot."""
+
+    __tablename__ = "subtitle_tracks"
+    __table_args__ = (
+        CheckConstraint("revision_number >= 1", name="subtitle_tracks_revision_positive"),
+        Index("ix_subtitle_tracks_workspace_id", "workspace_id"),
+        Index("ix_subtitle_tracks_project_id", "project_id"),
+        Index("ix_subtitle_tracks_video_id", "video_id"),
+        Index("ix_subtitle_tracks_clip_id", "clip_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    clip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clip_candidates.id", ondelete="CASCADE"), nullable=False
+    )
+    source_transcript_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="SET NULL"), nullable=True
+    )
+    cues: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    original_cues_snapshot: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    is_edited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    revision_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    language: Mapped[str] = mapped_column(String(16), default="en", nullable=False)
+    srt_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class ExportJob(Base):
+    """Non-destructive video export render job with progress, template snapshot, and quality report."""
+
+    __tablename__ = "export_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ('{ExportJobStatus.QUEUED.value}', '{ExportJobStatus.PROCESSING.value}', "
+            f"'{ExportJobStatus.VERIFYING.value}', '{ExportJobStatus.COMPLETED.value}', "
+            f"'{ExportJobStatus.FAILED.value}', '{ExportJobStatus.CANCELLED.value}', "
+            f"'{ExportJobStatus.RETRYING.value}')",
+            name="export_jobs_status_valid",
+        ),
+        CheckConstraint("progress_pct >= 0 AND progress_pct <= 100", name="export_jobs_progress_range"),
+        CheckConstraint("source_start_ms >= 0 AND source_end_ms > source_start_ms", name="export_jobs_bounds_valid"),
+        CheckConstraint(
+            f"aspect_ratio IN ('{ExportAspectRatio.VERTICAL_9_16.value}', "
+            f"'{ExportAspectRatio.LANDSCAPE_16_9.value}', '{ExportAspectRatio.SQUARE_1_1.value}')",
+            name="export_jobs_aspect_ratio_valid",
+        ),
+        CheckConstraint(
+            f"resolution IN ('{ExportResolution.R720P.value}', "
+            f"'{ExportResolution.R1080P.value}', '{ExportResolution.R2160P.value}')",
+            name="export_jobs_resolution_valid",
+        ),
+        CheckConstraint(
+            f"output_format IN ('{ExportOutputFormat.MP4.value}', "
+            f"'{ExportOutputFormat.WEBM.value}', '{ExportOutputFormat.MOV.value}')",
+            name="export_jobs_output_format_valid",
+        ),
+        CheckConstraint(
+            f"quality_preset IN ('{ExportQualityPreset.DRAFT.value}', "
+            f"'{ExportQualityPreset.STANDARD.value}', '{ExportQualityPreset.HIGH.value}')",
+            name="export_jobs_quality_preset_valid",
+        ),
+        Index("ix_export_jobs_workspace_id", "workspace_id"),
+        Index("ix_export_jobs_project_id", "project_id"),
+        Index("ix_export_jobs_video_id", "video_id"),
+        Index("ix_export_jobs_clip_id", "clip_id"),
+        Index("ix_export_jobs_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    clip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clip_candidates.id", ondelete="CASCADE"), nullable=False
+    )
+    processing_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("export_templates.id", ondelete="SET NULL"), nullable=True
+    )
+    subtitle_track_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("subtitle_tracks.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default=ExportJobStatus.QUEUED.value, nullable=False
+    )
+    current_stage: Mapped[str] = mapped_column(String(64), default="queued", nullable=False)
+    progress_pct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    eta_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    out_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    concat_segments: Mapped[list[dict[str, int]] | None] = mapped_column(JSON, nullable=True)
+    aspect_ratio: Mapped[str] = mapped_column(
+        String(16), default=ExportAspectRatio.VERTICAL_9_16.value, nullable=False
+    )
+    resolution: Mapped[str] = mapped_column(
+        String(16), default=ExportResolution.R1080P.value, nullable=False
+    )
+    output_format: Mapped[str] = mapped_column(
+        String(16), default=ExportOutputFormat.MP4.value, nullable=False
+    )
+    quality_preset: Mapped[str] = mapped_column(
+        String(16), default=ExportQualityPreset.STANDARD.value, nullable=False
+    )
+    burn_subtitles: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    export_srt_sidecar: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    template_snapshot: Mapped[dict[str, object]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    output_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    srt_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    output_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    output_duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    output_codec_video: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    output_codec_audio: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    quality_report: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

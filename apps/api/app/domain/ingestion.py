@@ -123,3 +123,57 @@ class PublishingChangeType(StrEnum):
     REVERTED = "reverted"
 
 
+class BrandAssetType(StrEnum):
+    LOGO = "logo"
+    INTRO = "intro"
+    OUTRO = "outro"
+
+
+class ExportAspectRatio(StrEnum):
+    VERTICAL_9_16 = "9:16"
+    LANDSCAPE_16_9 = "16:9"
+    SQUARE_1_1 = "1:1"
+
+
+class ExportBackgroundStyle(StrEnum):
+    CROP_FILL = "crop_fill"
+    FIT_SOLID = "fit_solid"
+    FIT_BLUR = "fit_blur"
+
+
+class ExportLogoPlacement(StrEnum):
+    NONE = "none"
+    TOP_LEFT = "top_left"
+    TOP_RIGHT = "top_right"
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_RIGHT = "bottom_right"
+
+
+class ExportResolution(StrEnum):
+    R720P = "720p"
+    R1080P = "1080p"
+    R2160P = "2160p"
+
+
+class ExportOutputFormat(StrEnum):
+    MP4 = "mp4"
+    WEBM = "webm"
+    MOV = "mov"
+
+
+class ExportQualityPreset(StrEnum):
+    DRAFT = "draft"
+    STANDARD = "standard"
+    HIGH = "high"
+
+
+class ExportJobStatus(StrEnum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    VERIFYING = "verifying"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    RETRYING = "retrying"
+
+
