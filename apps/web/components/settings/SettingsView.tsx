@@ -3,8 +3,10 @@
 import { useId, useState, type FormEvent } from "react";
 import { useOptionalAuth } from "@/components/auth";
 import { BillingQuotasTab } from "@/components/settings/BillingQuotasTab";
+import { CostManagementPanel } from "@/components/settings/CostManagementPanel";
 import { ProfileSecurityTab } from "@/components/settings/ProfileSecurityTab";
 import { WorkspaceMembersTab } from "@/components/settings/WorkspaceMembersTab";
+import { OpsHealthPanel } from "@/components/ops/OpsHealthPanel";
 import { useDevPreview } from "@/components/shell";
 import { HealthStatusCard } from "@/components/system";
 import {
@@ -37,13 +39,15 @@ interface SettingsValidationErrors {
   maxSecError?: string;
 }
 
-type SettingsTabId = "defaults" | "profile" | "members" | "billing";
+type SettingsTabId = "defaults" | "profile" | "members" | "billing" | "costs" | "ops";
 
-const SETTINGS_TABS: readonly { id: SettingsTabId; label: string }[] = [
+const SETTINGS_TABS: readonly { id: SettingsTabId; label: string; requiredPerm?: string }[] = [
   { id: "defaults", label: "Workspace & Clip Defaults" },
   { id: "profile", label: "Profile & Security" },
   { id: "members", label: "Members & Access" },
   { id: "billing", label: "Plan & Quotas" },
+  { id: "costs", label: "Cost & Caps", requiredPerm: "usage.read" },
+  { id: "ops", label: "Operations & DLQ", requiredPerm: "audit.read" },
 ];
 
 const ASPECT_RATIO_OPTIONS: { value: AspectRatioOption; label: string }[] = [
@@ -191,7 +195,12 @@ export function SettingsView() {
         aria-label="Settings sections"
         className="flex flex-wrap gap-2 border-b border-zinc-800 pb-3"
       >
-        {SETTINGS_TABS.map((tab) => {
+        {SETTINGS_TABS.filter((tab) => {
+          if (!tab.requiredPerm) {
+            return true;
+          }
+          return authCtx?.hasPermission(tab.requiredPerm) ?? false;
+        }).map((tab) => {
           const selected = activeTab === tab.id;
           return (
             <button
@@ -216,6 +225,8 @@ export function SettingsView() {
       {activeTab === "profile" ? <ProfileSecurityTab /> : null}
       {activeTab === "members" ? <WorkspaceMembersTab /> : null}
       {activeTab === "billing" ? <BillingQuotasTab /> : null}
+      {activeTab === "costs" ? <CostManagementPanel /> : null}
+      {activeTab === "ops" ? <OpsHealthPanel /> : null}
 
       {activeTab === "defaults" ? (
         <>

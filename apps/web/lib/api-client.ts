@@ -3175,3 +3175,231 @@ export async function updateStyleCoachingAction(
     { method: "PATCH", body: JSON.stringify({ status }), signal },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 12: Cost Control, Dead-Letter Queue, Deep Health & Feedback API
+// ---------------------------------------------------------------------------
+
+export interface ApiCostCategoryBreakdownItem {
+  category: string;
+  event_count: number;
+  total_units: string;
+  estimated_cost_usd: string;
+}
+
+export interface ApiCostPolicy {
+  workspace_id: string;
+  monthly_soft_cap_usd: string | null;
+  monthly_hard_cap_usd: string | null;
+  daily_hard_cap_usd: string | null;
+  per_job_max_cost_usd: string | null;
+  max_concurrent_jobs: number | null;
+  enforce_hard_caps: boolean;
+  alert_threshold_pct: number;
+  updated_at: string | null;
+}
+
+export interface ApiCostPolicyUpdateRequest {
+  monthly_soft_cap_usd?: string | number | null;
+  monthly_hard_cap_usd?: string | number | null;
+  daily_hard_cap_usd?: string | number | null;
+  per_job_max_cost_usd?: string | number | null;
+  max_concurrent_jobs?: number | null;
+  enforce_hard_caps: boolean;
+  alert_threshold_pct: number;
+}
+
+export interface ApiWorkspaceCostSummary {
+  workspace_id: string;
+  billing_period: string;
+  monthly_total_usd: string;
+  daily_total_usd: string;
+  soft_cap_warning: boolean;
+  policy: ApiCostPolicy;
+  by_category: ApiCostCategoryBreakdownItem[];
+}
+
+export type DeadLetterJobStatus = "pending_review" | "replayed" | "discarded";
+
+export interface ApiDeadLetterJob {
+  id: string;
+  workspace_id: string | null;
+  project_id: string | null;
+  processing_job_id: string | null;
+  arq_job_id: string | null;
+  task_name: string;
+  payload_sanitized: Record<string, unknown>;
+  error_code: string;
+  error_message: string;
+  attempts: number;
+  max_attempts: number;
+  status: DeadLetterJobStatus;
+  correlation_id: string | null;
+  first_failed_at: string;
+  last_failed_at: string;
+  replayed_at: string | null;
+  discarded_at: string | null;
+  resolution_note: string | null;
+}
+
+export interface ApiDeadLetterList {
+  items: ApiDeadLetterJob[];
+  total: number;
+}
+
+export type FeedbackCategory =
+  | "bug"
+  | "feature_request"
+  | "quality_issue"
+  | "billing_question"
+  | "other";
+export type FeedbackSeverity = "low" | "medium" | "high" | "critical";
+export type FeedbackStatus = "open" | "triaged" | "resolved" | "wont_fix";
+
+export interface ApiFeedbackCreateRequest {
+  category: FeedbackCategory;
+  severity: FeedbackSeverity;
+  title: string;
+  description: string;
+  project_id?: string | null;
+  page_route?: string | null;
+  browser_info?: string | null;
+}
+
+export interface ApiFeedbackItem {
+  id: string;
+  workspace_id: string | null;
+  user_id: string | null;
+  project_id: string | null;
+  category: FeedbackCategory;
+  severity: FeedbackSeverity;
+  title: string;
+  description: string;
+  page_route: string | null;
+  correlation_id: string | null;
+  status: FeedbackStatus;
+  triage_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiFeedbackList {
+  items: ApiFeedbackItem[];
+  total: number;
+}
+
+export interface ApiDeepHealthCheckItem {
+  name: string;
+  status: string;
+  latency_ms: number | null;
+  detail: string | null;
+}
+
+export interface ApiDeepHealthResponse {
+  overall_status: string;
+  env: string;
+  version: string;
+  checks: ApiDeepHealthCheckItem[];
+  pending_dead_letter_jobs: number;
+  active_worker_heartbeats: number;
+}
+
+export async function getWorkspaceCostSummary(
+  workspaceId: string,
+  billingPeriod?: string,
+  signal?: AbortSignal,
+): Promise<ApiWorkspaceCostSummary> {
+  const qs = billingPeriod ? `?billing_period=${encodeURIComponent(billingPeriod)}` : "";
+  return requestJson<ApiWorkspaceCostSummary>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/cost-summary${qs}`,
+    { method: "GET", signal },
+  );
+}
+
+export function getWorkspaceCostCsvExportUrl(workspaceId: string, billingPeriod?: string): string {
+  const qs = billingPeriod ? `?billing_period=${encodeURIComponent(billingPeriod)}` : "";
+  return `${getApiBaseUrl()}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/cost-summary/export${qs}`;
+}
+
+export async function updateWorkspaceCostPolicy(
+  workspaceId: string,
+  payload: ApiCostPolicyUpdateRequest,
+  signal?: AbortSignal,
+): Promise<ApiCostPolicy> {
+  return requestJson<ApiCostPolicy>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/cost-policy`,
+    { method: "PUT", body: JSON.stringify(payload), signal },
+  );
+}
+
+export async function getOpsDeepHealth(signal?: AbortSignal): Promise<ApiDeepHealthResponse> {
+  return requestJson<ApiDeepHealthResponse>("/api/v1/ops/health/deep", { method: "GET", signal });
+}
+
+export async function listDeadLetterJobs(
+  status?: DeadLetterJobStatus,
+  signal?: AbortSignal,
+): Promise<ApiDeadLetterList> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return requestJson<ApiDeadLetterList>(`/api/v1/ops/dead-letter-jobs${qs}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function replayDeadLetterJob(
+  dlqId: string,
+  note?: string,
+  signal?: AbortSignal,
+): Promise<ApiDeadLetterJob> {
+  return requestJson<ApiDeadLetterJob>(
+    `/api/v1/ops/dead-letter-jobs/${encodeURIComponent(dlqId)}/replay`,
+    { method: "POST", body: JSON.stringify({ note: note ?? null }), signal },
+  );
+}
+
+export async function discardDeadLetterJob(
+  dlqId: string,
+  note?: string,
+  signal?: AbortSignal,
+): Promise<ApiDeadLetterJob> {
+  return requestJson<ApiDeadLetterJob>(
+    `/api/v1/ops/dead-letter-jobs/${encodeURIComponent(dlqId)}/discard`,
+    { method: "POST", body: JSON.stringify({ note: note ?? null }), signal },
+  );
+}
+
+export async function submitFeedback(
+  payload: ApiFeedbackCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFeedbackItem> {
+  return requestJson<ApiFeedbackItem>("/api/v1/feedback", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function listOpsFeedback(
+  status?: FeedbackStatus,
+  signal?: AbortSignal,
+): Promise<ApiFeedbackList> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return requestJson<ApiFeedbackList>(`/api/v1/ops/feedback${qs}`, { method: "GET", signal });
+}
+
+export async function triageFeedback(
+  feedbackId: string,
+  status: FeedbackStatus,
+  triageNote?: string,
+  signal?: AbortSignal,
+): Promise<ApiFeedbackItem> {
+  return requestJson<ApiFeedbackItem>(
+    `/api/v1/ops/feedback/${encodeURIComponent(feedbackId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status, triage_note: triageNote ?? null }),
+      signal,
+    },
+  );
+}

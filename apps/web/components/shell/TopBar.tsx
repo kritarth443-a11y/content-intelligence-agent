@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useState, type FormEvent } from "react";
 import { useOptionalAuth } from "@/components/auth";
+import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { BackendHealthIndicator } from "@/components/shell/BackendHealthIndicator";
 import {
   Button,
@@ -41,6 +42,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
   const headerMeta = getRouteHeaderMeta(pathname);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
@@ -224,6 +226,18 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           <BackendHealthIndicator />
 
           {auth ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setFeedbackOpen(true)}
+              aria-label="Send Feedback"
+            >
+              Feedback
+            </Button>
+          ) : null}
+
+          {auth ? (
             <Dropdown
               align="right"
               items={workspaceItems}
@@ -372,6 +386,12 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           </div>
         </form>
       </Dialog>
+
+      <FeedbackDialog
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        pageRoute={pathname}
+      />
     </>
   );
 }
