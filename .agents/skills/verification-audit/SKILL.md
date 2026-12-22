@@ -17,7 +17,7 @@ Performs independent, evidence-based verification before any phase can be marked
 ## Audit Checklist
 1. **Phase boundary check:** Confirm no unapproved future-phase code, endpoints, or dependencies were introduced.
 2. **Existing files & Git safety:** Confirm unrelated user files and pre-existing Git state were not altered unexpectedly.
-3. **Contract & doc alignment:** Verify schemas, ADRs (`DECISIONS.md`), `ARCHITECTURE.md`, and `IMPLEMENTATION_STATUS.md` agree.
+3. **Contract & doc alignment:** Verify schemas, ADRs (`DECISIONS.md`), `ARCHITECTURE.md`, `IMPLEMENTATION_STATUS.md`, and `PROJECT_HISTORY.md` agree (and ensure any new feature/fix appended a compact entry to `PROJECT_HISTORY.md`).
 4. **Actual test execution:** Run real test/lint/validation commands (unit, integration, failure cases). Never mark `PASS` from memory or skipped tests.
 5. **Security & mock guard:** Verify upload validation, path/subprocess safety, secrets hygiene, and production mock-provider rejection where applicable.
 

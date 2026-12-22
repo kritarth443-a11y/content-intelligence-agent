@@ -87,3 +87,5 @@ jobs:
           cp .env.prod.example .env.prod
           docker compose -f docker-compose.prod.yml --env-file .env.prod config >/dev/null
           rm -f .env.prod
+      - name: Verify Project History Structure
+        run: python scripts/update_project_history.py --verify-structure

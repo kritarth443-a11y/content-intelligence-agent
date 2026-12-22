@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Opt-in Git post-commit hook: activates with `git config core.hooksPath .githooks`
+# Automatically skips amendment loops if docs/PROJECT_HISTORY.md was already updated in HEAD.
+
+if git diff-tree --no-commit-id --name-only -r HEAD | grep -qx "docs/PROJECT_HISTORY.md"; then
+  exit 0
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PY_BIN="python"
+else
+  exit 0
+fi
+
+"${PY_BIN}" scripts/update_project_history.py --from-git >/dev/null 2>&1 || true
+echo "[hook] Updated docs/PROJECT_HISTORY.md with HEAD commit summary (stage/commit or amend if desired)."

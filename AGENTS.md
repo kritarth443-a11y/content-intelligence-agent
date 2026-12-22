@@ -16,7 +16,7 @@
 - **Storage:** `StorageBackend` interface (`LocalStorage` initially; S3/R2 later).
 - **Media:** FFmpeg + `ffprobe` via safe argument-list subprocesses. OpenCV/visual intelligence is deferred behind the `MediaContext` contract.
 - **AI & Transcription:** Replaceable `TranscriptionProvider` (`faster-whisper` target in Phase 5) and vendor-neutral `LLMProvider` (provider evaluated in Phase 6).
-- **Sources of truth:** See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/DECISIONS.md](./docs/DECISIONS.md), and [docs/IMPLEMENTATION_STATUS.md](./docs/IMPLEMENTATION_STATUS.md).
+- **Sources of truth:** See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/DECISIONS.md](./docs/DECISIONS.md), [docs/IMPLEMENTATION_STATUS.md](./docs/IMPLEMENTATION_STATUS.md), and [docs/PROJECT_HISTORY.md](./docs/PROJECT_HISTORY.md).
 
 ## 3. Permanent Development Rules
 1. Never generate the entire application in one operation; follow [docs/ROADMAP.md](./docs/ROADMAP.md) strictly one approved phase at a time.
@@ -44,8 +44,9 @@
 - **Zero paid AI API calls** in Phases 0–4 and in automated CI tests.
 - Always enforce structured JSON output validation, request timeouts, bounded retries, and mandatory token/cost accounting (`input_tokens`, `output_tokens`, `estimated_cost_usd`, `model_id`, `latency_ms`) in `LLMProvider`.
 - Cache deterministic results (hashes, transcripts, metadata) and send scoped transcript segments rather than repeating full transcripts unnecessarily.
-- Read only relevant files; keep `IMPLEMENTATION_STATUS.md` updated at every phase boundary so new sessions do not re-scan the whole repo.
+- Read only relevant files; keep `IMPLEMENTATION_STATUS.md` and `PROJECT_HISTORY.md` updated at every feature, fix, or phase boundary so new sessions do not re-scan the whole repo.
 
 ## 6. Skills & Phase Completion Protocol
 - Load only the relevant skill(s) under `.agents/skills/` for the task at hand.
-- At the end of every phase, report: (1) implemented items, (2) files created/modified, (3) skills used/created, (4) tests actually run, (5) actual test results, (6) known limitations, (7) blockers, (8) acceptance criteria (`PASS`/`FAIL`/`BLOCKED`), (9) updated `IMPLEMENTATION_STATUS.md`, and (10) recommended next phase—then **wait for user approval** before advancing.
+- **Automatic History Ledger Rule (Mandatory):** For ANY future feature, bugfix, schema migration, endpoint, UI change, or phase completion, automatically append a compact dated summary entry to [docs/PROJECT_HISTORY.md](./docs/PROJECT_HISTORY.md) (and update its snapshot counts if tables/routes/jobs change) before committing or finishing — either directly or via `python scripts/update_project_history.py --append "..."` / `--from-git`.
+- At the end of every phase, report: (1) implemented items, (2) files created/modified, (3) skills used/created, (4) tests actually run, (5) actual test results, (6) known limitations, (7) blockers, (8) acceptance criteria (`PASS`/`FAIL`/`BLOCKED`), (9) updated `IMPLEMENTATION_STATUS.md` & `PROJECT_HISTORY.md`, and (10) recommended next phase—then **wait for user approval** before advancing.
