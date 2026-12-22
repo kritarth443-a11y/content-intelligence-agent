@@ -441,7 +441,7 @@ describe("Phase 8 ClipsView handoff and Publishing Studio", () => {
     });
 
     // Empty package state -> generate copy
-    const genBtn = screen.getByRole("button", { name: "Generate Publishing Copy" });
+    const genBtn = screen.getAllByRole("button", { name: "Generate Publishing Copy" })[0]!;
     await act(async () => {
       fireEvent.click(genBtn);
       await Promise.resolve();

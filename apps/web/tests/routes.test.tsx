@@ -332,7 +332,7 @@ describe("Route pages", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Publishing Studio" })).toBeInTheDocument();
   });
 
-  it("renders ExportsPage wired to live Phase 9 Export Studio", () => {
+  it("renders ExportsPage wired to live Phase 9 Export Studio", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response(JSON.stringify({ items: [], total: 0 }), {
@@ -343,7 +343,9 @@ describe("Route pages", () => {
 
     render(<ExportsPage />);
 
-    expect(screen.getByRole("heading", { level: 1, name: "Video Export Studio" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Video Export Studio" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Phase 9 Export Studio")).toBeInTheDocument();
     expect(screen.getByLabelText("Approved Clip")).toBeInTheDocument();
   });

@@ -404,7 +404,7 @@ export function ClipsView() {
   }, [selectedVideoId, isRunActive, loadClipState]);
 
   const maxDurationMs = useMemo(() => {
-    if (selectedVideo?.metadata.duration_ms && selectedVideo.metadata.duration_ms > 0) {
+    if (selectedVideo?.metadata?.duration_ms && selectedVideo.metadata.duration_ms > 0) {
       return selectedVideo.metadata.duration_ms;
     }
     const items = clipList?.items ?? [];
@@ -895,7 +895,7 @@ export function ClipsView() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-zinc-100">
-                    Run Status: {runSummary.status.toUpperCase()}
+                    Run Status: {(runSummary.status ?? "unknown").toUpperCase()}
                   </span>
                   <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px]">
                     {runSummary.source_mode === "analysis_plus_transcript"

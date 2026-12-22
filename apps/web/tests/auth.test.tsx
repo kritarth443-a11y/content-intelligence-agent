@@ -167,10 +167,10 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
       </AuthProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText("Email address"), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "alex@studio.example" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/i), {
       target: { value: "StrongPassword!123" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
@@ -207,11 +207,11 @@ describe("Phase 10 Authentication, CSRF, Redirect Safety, and Workspace Switchin
       </AuthProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Alex Rivera" } });
-    fireEvent.change(screen.getByLabelText("Email address"), {
+    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: "Alex Rivera" } });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "alex@studio.example" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
+    fireEvent.change(screen.getByLabelText(/^Password/i), { target: { value: "short" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
 
     expect(

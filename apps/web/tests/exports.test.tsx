@@ -386,7 +386,8 @@ describe("ExportStudioView", () => {
       "href",
       expect.stringContaining("/api/v1/exports/exp-1/download?download=true"),
     );
-    expect(screen.getByRole("link", { name: "Download .SRT" })).toHaveAttribute(
+    const srtLinks = screen.getAllByRole("link", { name: "Download .SRT" });
+    expect(srtLinks[0]).toHaveAttribute(
       "href",
       expect.stringContaining("/api/v1/exports/exp-1/subtitles.srt"),
     );

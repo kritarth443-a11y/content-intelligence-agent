@@ -92,7 +92,7 @@ describe("Phase 12 Cost, Operations, and Feedback UI", () => {
     });
 
     render(<FeedbackDialog open onClose={vi.fn()} pageRoute="/exports" />);
-    fireEvent.change(screen.getByLabelText("Summary"), {
+    fireEvent.change(screen.getByLabelText(/Summary/i), {
       target: { value: "Subtitle wrap overlap" },
     });
     fireEvent.change(screen.getByLabelText("Details"), {

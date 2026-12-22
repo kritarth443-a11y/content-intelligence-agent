@@ -18,7 +18,7 @@ from app.observability.redaction import correlation_id_ctx, request_id_ctx
 
 logger = logging.getLogger(__name__)
 
-_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,64}$")
 
 
 def _sanitize_header_id(raw: str | None) -> str | None:

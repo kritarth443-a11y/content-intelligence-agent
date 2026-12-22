@@ -237,7 +237,7 @@ describe("Phase 10 Settings Tabs (Profile/Security, Members/Audit, Plan/Quotas)"
     expect(screen.getByText(/Email address not verified/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
-    fireEvent.change(screen.getByLabelText("Current password"), {
+    fireEvent.change(screen.getByLabelText(/Current password/i), {
       target: { value: "MyPassword!123" },
     });
     fireEvent.change(screen.getByLabelText(/Confirmation phrase/i), {
