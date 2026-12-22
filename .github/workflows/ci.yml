@@ -30,7 +30,11 @@ jobs:
         env:
           ENV: test
           ALLOW_MOCK_PROVIDERS: "true"
-        run: pytest -q
+        run: pytest -q --tb=short --junitxml=pytest-api.xml
+      - name: Annotate API pytest failures
+        if: failure()
+        run: |
+          python -c "import xml.etree.ElementTree as ET, pathlib; p=pathlib.Path('pytest-api.xml'); [print(f'::error file={c.attrib.get(\"classname\",\"\")},title={c.attrib.get(\"name\",\"\")}::' + ((c.find('failure') if c.find('failure') is not None else c.find('error')).attrib.get('message','').replace('\n',' ')[:300])) for c in (ET.parse(p).getroot().iter('testcase') if p.exists() else []) if c.find('failure') is not None or c.find('error') is not None]"
 
   worker:
     name: Background Worker (Pytest + Tenant Isolation)
@@ -51,7 +55,11 @@ jobs:
       - name: Run Worker Test Suite
         env:
           ENV: test
-        run: pytest -q
+        run: pytest -q --tb=short --junitxml=pytest-worker.xml
+      - name: Annotate Worker pytest failures
+        if: failure()
+        run: |
+          python -c "import xml.etree.ElementTree as ET, pathlib; p=pathlib.Path('pytest-worker.xml'); [print(f'::error file={c.attrib.get(\"classname\",\"\")},title={c.attrib.get(\"name\",\"\")}::' + ((c.find('failure') if c.find('failure') is not None else c.find('error')).attrib.get('message','').replace('\n',' ')[:300])) for c in (ET.parse(p).getroot().iter('testcase') if p.exists() else []) if c.find('failure') is not None or c.find('error') is not None]"
 
   frontend-web:
     name: Frontend Web (Typecheck + Lint + Vitest + Build)

@@ -318,9 +318,7 @@ describe("Step 3D ProjectDetailsView", () => {
     expect(screen.getByText("Metadata extraction queued")).toBeInTheDocument();
 
     await act(async () => {
-      vi.advanceTimersByTime(2600);
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(2600);
     });
 
     expect(screen.getByText("1280 × 720 (16:9)")).toBeInTheDocument();
@@ -1004,7 +1002,7 @@ describe("Step 3D AnalysisView", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Generate Content Intelligence" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Generate Content Intelligence" })[0]!);
 
     await act(async () => {
       await Promise.resolve();
@@ -1349,9 +1347,8 @@ describe("Step 3D ClipsView", () => {
 
     // All 7 explainable score labels rendered
     for (const signalKey of CLIP_SIGNAL_KEYS) {
-      expect(
-        within(card).getByText(new RegExp(CLIP_SIGNAL_METADATA[signalKey].label, "i")),
-      ).toBeInTheDocument();
+      const pattern = CLIP_SIGNAL_METADATA[signalKey].label.replace(/\band\b/gi, "(?:and|&)");
+      expect(within(card).getByText(new RegExp(pattern, "i"))).toBeInTheDocument();
     }
 
     // Invalid boundary range shows alert

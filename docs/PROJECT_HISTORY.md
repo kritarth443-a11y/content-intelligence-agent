@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-22** | **CI Fix #6:** Fixed ClipsView warnings null guard, scoped settings delete modal password input, fixed multi-match & signal-label regex assertions in style-coach/step-3d-pages tests, and added JUnit failure annotations to ci.yml pytest steps.
 - **2026-12-22** | **CI Fix #5:** Relaxed X-Request-ID min length from 8 to 4 chars in security.py (fixes test_health.py req-123); fixed ClipsView null guards (metadata?.duration_ms, runSummary.status ?? 'unknown') and Vitest label/multi-match/async assertions across 6 web test files.
 - **2026-12-22** | **CI Fix #4:** Fixed TempMediaWorkspace(video_id=..., temp_root=...) in extract_style_blueprint & generate_style_coaching; updated outdated Phase 10 mock sessions in 5 worker/api tests (87/87 worker OK); fixed remaining 4 tsc errors (ApiJobStatus alias, TopBar optional chaining, exports.test.tsx guard).
 - **2026-12-22** | **CI Fix #3:** Added python-multipart to apps/api/pyproject.toml; exported StyleCoachEngine/Config from apps/worker/app/style_coach/__init__.py; fixed HealthStatusCard import, SubtitleStylePreset/Position literals, Notification optional action prop, and ExportStudioView undefined guards.

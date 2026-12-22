@@ -294,7 +294,7 @@ describe("Phase 11.5 StyleCoachView UI & Guardrails", () => {
     // Generate Phase 9 Export Template
     fireEvent.click(screen.getByRole("button", { name: "Save as Export Template" }));
     await waitFor(() => {
-      expect(screen.getByText(/Punchy Explainer Preset/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Punchy Explainer Preset/i).length).toBeGreaterThanOrEqual(1);
     });
 
     // Switch to Coach My Video tab

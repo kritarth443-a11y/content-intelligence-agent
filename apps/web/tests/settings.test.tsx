@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AuthProvider } from "@/components/auth";
 import { SettingsView } from "@/components/settings";
 import { DevPreviewProvider } from "@/components/shell";
@@ -237,7 +237,8 @@ describe("Phase 10 Settings Tabs (Profile/Security, Members/Audit, Plan/Quotas)"
     expect(screen.getByText(/Email address not verified/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
-    fireEvent.change(screen.getByLabelText(/Current password/i), {
+    const deleteDialog = screen.getByRole("dialog");
+    fireEvent.change(within(deleteDialog).getByLabelText(/Current password/i), {
       target: { value: "MyPassword!123" },
     });
     fireEvent.change(screen.getByLabelText(/Confirmation phrase/i), {

@@ -919,9 +919,9 @@ export function ClipsView() {
                   </span>
                 ) : null}
               </div>
-              {runSummary.warnings.length > 0 ? (
+              {(runSummary.warnings ?? []).length > 0 ? (
                 <ul className="mt-2 list-disc space-y-1 pl-4 text-amber-300">
-                  {runSummary.warnings.map((warning) => (
+                  {(runSummary.warnings ?? []).map((warning) => (
                     <li key={warning}>{warning}</li>
                   ))}
                 </ul>
