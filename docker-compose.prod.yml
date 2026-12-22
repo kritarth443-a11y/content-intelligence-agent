@@ -1,0 +1,113 @@
+name: content-intelligence-agent-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/api.prod.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      ENV: ${ENV:-production}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+    ports:
+      - "127.0.0.1:8000:8000"
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1536M
+    security_opt:
+      - no-new-privileges:true
+
+  worker-io:
+    build:
+      context: .
+      dockerfile: infra/docker/worker.prod.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      ENV: ${ENV:-production}
+      WORKER_PROFILE: io
+      WORKER_CONCURRENCY_MAX_PER_WORKSPACE: ${WORKER_IO_CONCURRENCY:-6}
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
+    security_opt:
+      - no-new-privileges:true
+
+  worker-media:
+    build:
+      context: .
+      dockerfile: infra/docker/worker.prod.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      ENV: ${ENV:-production}
+      WORKER_PROFILE: media
+      FFMPEG_THREADS: ${FFMPEG_THREADS:-2}
+      WORKER_CONCURRENCY_MAX_PER_WORKSPACE: ${WORKER_MEDIA_CONCURRENCY:-2}
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 3072M
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.prod.Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://api.example.com}
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768M
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2.8-alpine
+    profiles:
+      - proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/deploy/Caddyfile.prod.example:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+    logging: *default-logging
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_worker_config
+from app.core.prod_validator import validate_worker_production_config
 from app.jobs.analyze_content import analyze_video_content
 from app.jobs.cleanup_workspace_storage import cleanup_deleted_workspace_storage
 from app.jobs.discover_clips import discover_video_clips
@@ -19,6 +20,7 @@ from app.jobs.render_export import render_video_export
 from app.jobs.transcribe_audio import transcribe_video_audio
 from app.logging import configure_worker_logging
 from app.media.workspace import sweep_stale_workspaces
+from app.reliability import WorkerHeartbeatReporter, select_worker_tasks
 
 logger = logging.getLogger(__name__)
 _config = get_worker_config()
@@ -26,7 +28,16 @@ _config = get_worker_config()
 
 async def on_startup(ctx: dict[str, Any]) -> None:
     configure_worker_logging(log_level=_config.log_level, env=_config.env)
-    engine = create_async_engine(_config.database_url, pool_pre_ping=True)
+    startup_warnings = validate_worker_production_config(_config)
+    for warn in startup_warnings:
+        logger.warning(warn)
+    statement_timeout = int(getattr(_config, "db_statement_timeout_ms", 15000))
+    engine = create_async_engine(
+        _config.database_url,
+        pool_pre_ping=True,
+        pool_recycle=1800,
+        connect_args={"server_settings": {"statement_timeout": str(statement_timeout)}},
+    )
     ctx["env"] = _config.env
     ctx["db_engine"] = engine
     ctx["db_session_factory"] = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
@@ -66,6 +77,16 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     )
     ctx["style_reference_max_duration_seconds"] = _config.style_reference_max_duration_seconds
     ctx["export_ffmpeg_timeout_seconds"] = _config.export_ffmpeg_timeout_seconds
+    ctx["ffmpeg_threads"] = _config.ffmpeg_threads
+    ctx["worker_profile"] = _config.worker_profile
+    ctx["worker_concurrency_max_per_workspace"] = _config.worker_concurrency_max_per_workspace
+    heartbeat = WorkerHeartbeatReporter(
+        redis_client=ctx.get("redis"),
+        worker_profile=_config.worker_profile,
+        ttl_seconds=_config.worker_heartbeat_ttl_seconds,
+    )
+    await heartbeat.start()
+    ctx["heartbeat_reporter"] = heartbeat
     temp_root = Path(_config.media_temp_root) if _config.media_temp_root else None
     swept = sweep_stale_workspaces(
         temp_root,
@@ -93,27 +114,33 @@ async def on_startup(ctx: dict[str, Any]) -> None:
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    heartbeat = ctx.get("heartbeat_reporter")
+    if heartbeat is not None:
+        await heartbeat.stop()
     engine = ctx.get("db_engine")
     if engine is not None:
         await engine.dispose()
     logger.info("ARQ worker shutting down", extra={"extra_fields": {"env": ctx.get("env")}})
 
 
+_ALL_WORKER_FUNCTIONS = [
+    ping_job,
+    probe_video_metadata,
+    transcribe_video_audio,
+    analyze_video_content,
+    discover_video_clips,
+    generate_clip_publishing,
+    render_video_export,
+    extract_style_blueprint,
+    generate_style_coaching_report,
+    cleanup_deleted_workspace_storage,
+]
+
+
 class WorkerSettings:
     """ARQ WorkerSettings entrypoint (`arq app.main.WorkerSettings`)."""
 
-    functions = [
-        ping_job,
-        probe_video_metadata,
-        transcribe_video_audio,
-        analyze_video_content,
-        discover_video_clips,
-        generate_clip_publishing,
-        render_video_export,
-        extract_style_blueprint,
-        generate_style_coaching_report,
-        cleanup_deleted_workspace_storage,
-    ]
+    functions = select_worker_tasks(_ALL_WORKER_FUNCTIONS, _config.worker_profile)
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries
     job_timeout = _config.arq_job_timeout_seconds

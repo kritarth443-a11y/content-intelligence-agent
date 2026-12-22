@@ -4,10 +4,12 @@ import logging
 from typing import Any
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.logging import request_id_ctx
+from app.infrastructure.storage.base import InvalidStorageKeyError, PresignedUrlUnsupportedError
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +120,28 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=_error_payload(exc.code, exc.message, exc.details, request_id=req_id),
         )
 
+    @app.exception_handler(PresignedUrlUnsupportedError)
+    async def handle_presigned_unsupported(
+        request: Request,
+        exc: PresignedUrlUnsupportedError,
+    ) -> JSONResponse:
+        req_id = _resolve_request_id(request)
+        return JSONResponse(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            content=_error_payload("presigned_url_unsupported", str(exc), request_id=req_id),
+        )
+
+    @app.exception_handler(InvalidStorageKeyError)
+    async def handle_invalid_storage_key(
+        request: Request,
+        exc: InvalidStorageKeyError,
+    ) -> JSONResponse:
+        req_id = _resolve_request_id(request)
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content=_error_payload("invalid_storage_key", str(exc), request_id=req_id),
+        )
+
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
         request: Request,
@@ -129,7 +153,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=_error_payload(
                 "validation_error",
                 "Request validation failed.",
-                {"errors": exc.errors()},
+                {"errors": jsonable_encoder(exc.errors(), custom_encoder={BaseException: str})},
                 request_id=req_id,
             ),
         )
@@ -142,6 +166,9 @@ def register_exception_handlers(app: FastAPI) -> None:
             exc_info=exc,
             extra={"extra_fields": {"request_id": req_id}},
         )
+        tracker = getattr(request.app.state, "error_tracker", None)
+        if tracker is not None:
+            tracker.capture_exception(exc, context={"path": request.url.path, "method": request.method})
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=_error_payload(

@@ -9,6 +9,7 @@ from app.api.v1.exports import router as exports_router
 from app.api.v1.health import router as health_router
 from app.api.v1.intelligence import router as intelligence_router
 from app.api.v1.jobs import router as jobs_router
+from app.api.v1.ops_cost_feedback import router as ops_cost_feedback_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.publishing import router as publishing_router
 from app.api.v1.style_coach import router as style_coach_router
@@ -34,3 +35,4 @@ api_v1_router.include_router(publishing_router)
 api_v1_router.include_router(exports_router)
 api_v1_router.include_router(style_coach_router)
 api_v1_router.include_router(jobs_router)
+api_v1_router.include_router(ops_cost_feedback_router)

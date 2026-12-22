@@ -1,0 +1,44 @@
+# Example Production Caddy Reverse Proxy Configuration
+# Replace app.example.com and api.example.com before deployment.
+
+app.example.com {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+    reverse_proxy web:3000 {
+        health_uri /
+        health_interval 30s
+    }
+}
+
+api.example.com {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        -Server
+    }
+
+    # Block unauthenticated public access to Prometheus scrape endpoint at reverse-proxy layer
+    @metrics path /api/v1/ops/metrics
+    handle @metrics {
+        @internal remote_ip 127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+        reverse_proxy @internal api:8000
+        respond 403
+    }
+
+    request_body {
+        max_size 2147483648
+    }
+
+    reverse_proxy api:8000 {
+        flush_interval -1
+        health_uri /api/v1/health/live
+        health_interval 15s
+    }
+}

@@ -2,6 +2,8 @@
 
 from app.infrastructure.storage.base import (
     InvalidStorageKeyError,
+    PresignedUrlResult,
+    PresignedUrlUnsupportedError,
     StorageBackend,
     StorageConfigurationError,
     StorageError,
@@ -22,6 +24,8 @@ __all__ = [
     "ALLOWED_VIDEO_EXTENSIONS",
     "InvalidStorageKeyError",
     "LocalStorageBackend",
+    "PresignedUrlResult",
+    "PresignedUrlUnsupportedError",
     "S3StorageBackend",
     "S3StorageConfig",
     "StorageBackend",

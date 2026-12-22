@@ -117,6 +117,7 @@ def build_ffmpeg_export_command(
     plan: RenderPlan,
     *,
     ffmpeg_bin: str = "ffmpeg",
+    threads: int | None = None,
 ) -> list[str]:
     """Build a hardened, non-shell FFmpeg CLI argument list for trimming, framing, branding, and encoding."""
     if not plan.segments:
@@ -141,6 +142,7 @@ def build_ffmpeg_export_command(
         "-nostdin",
         "-hide_banner",
         "-y",
+        *(["-threads", str(max(1, min(32, int(threads))))] if threads is not None else []),
         "-protocol_whitelist",
         "file,pipe",
         "-progress",

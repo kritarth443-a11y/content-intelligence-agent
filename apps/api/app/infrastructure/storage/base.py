@@ -22,6 +22,19 @@ class StorageConfigurationError(StorageError):
     """Raised when storage backend configuration is incomplete or invalid."""
 
 
+class PresignedUrlUnsupportedError(StorageError):
+    """Raised when the configured storage backend does not support presigned URLs (e.g. local dev)."""
+
+
+@dataclass(frozen=True, slots=True)
+class PresignedUrlResult:
+    url: str
+    method: str
+    key: str
+    expires_in_seconds: int
+    headers: dict[str, str] | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class StoredObjectMetadata:
     key: str
@@ -89,3 +102,29 @@ class StorageBackend(ABC):
     @abstractmethod
     async def stage_to_local_file(self, key: str, dest_path: Path) -> Path:
         """Copy or materialize the object at dest_path for local FFprobe/FFmpeg inspection."""
+
+    async def create_presigned_upload_url(
+        self,
+        key: str,
+        *,
+        content_type: str,
+        expires_in_seconds: int = 900,
+    ) -> PresignedUrlResult:
+        """Return a short-lived direct upload URL or raise PresignedUrlUnsupportedError."""
+        _ = (key, content_type, expires_in_seconds)
+        raise PresignedUrlUnsupportedError(
+            "Presigned direct uploads are only available on cloud object storage (R2/S3)."
+        )
+
+    async def create_presigned_download_url(
+        self,
+        key: str,
+        *,
+        expires_in_seconds: int = 900,
+        filename: str | None = None,
+    ) -> PresignedUrlResult:
+        """Return a short-lived direct download URL or raise PresignedUrlUnsupportedError."""
+        _ = (key, expires_in_seconds, filename)
+        raise PresignedUrlUnsupportedError(
+            "Presigned direct downloads are only available on cloud object storage (R2/S3)."
+        )

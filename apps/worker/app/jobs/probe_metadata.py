@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 import logging
 from pathlib import Path
@@ -11,6 +12,13 @@ from arq import Retry
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.observability.redaction import correlation_id_ctx
+from app.reliability import (
+    compute_backoff_seconds,
+    record_dead_letter_job,
+    record_worker_cost_event,
+)
 
 from app.media import (
     AudioExtractionConfig,
@@ -372,6 +380,21 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                         "warnings": list(result.validation.warnings),
                     },
                 )
+                duration_sec = max(1.0, float(meta.duration_ms or 0) / 1000.0)
+                est_cost = (Decimal(str(duration_sec)) / Decimal("60")) * Decimal("0.002500")
+                await record_worker_cost_event(
+                    session,
+                    workspace_id=verified_wid,
+                    project_id=payload.project_id,
+                    job_id=payload.job_id,
+                    category="compute_media",
+                    provider="ffmpeg",
+                    operation="probe_and_extract_audio",
+                    units=duration_sec,
+                    unit_kind="seconds",
+                    estimated_cost_usd=est_cost,
+                    metadata={"has_audio": meta.has_audio},
+                )
 
         return {
             "status": "completed",
@@ -389,7 +412,7 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
             return {"status": "cancelled", "job_id": str(payload.job_id)}
 
         if exc.retryable and job_try < max_tries:
-            backoff_seconds = min(30, (2 ** max(0, job_try - 1)) * 2)
+            backoff_seconds = compute_backoff_seconds(job_try, base_seconds=2.0, max_seconds=30.0)
             failed_stage = exc.stage or "retrying"
             async with session_factory() as session:
                 async with session.begin():
@@ -461,6 +484,20 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
                         "failed_stage": exc.stage,
                         "retryable": exc.retryable,
                     },
+                )
+                await record_dead_letter_job(
+                    session,
+                    task_name="probe_video_metadata",
+                    error_code=exc.code,
+                    error_message=sanitized_detail,
+                    payload=payload.model_dump(mode="json"),
+                    workspace_id=payload.workspace_id,
+                    project_id=payload.project_id,
+                    processing_job_id=payload.job_id,
+                    arq_job_id=str(ctx.get("job_id") or "") or None,
+                    attempts=job_try,
+                    max_attempts=max_tries,
+                    correlation_id=correlation_id_ctx.get(),
                 )
         logger.warning(
             "Video media processing failed",

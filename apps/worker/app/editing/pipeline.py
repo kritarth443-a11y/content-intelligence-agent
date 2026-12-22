@@ -88,6 +88,7 @@ class ExportRenderConfig:
     outro_has_audio: bool = False
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
+    ffmpeg_threads: int = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,7 +425,11 @@ async def execute_export_pipeline(
             outro_duration_ms=config.outro_duration_ms,
             outro_has_audio=config.outro_has_audio,
         )
-        argv = build_ffmpeg_export_command(plan, ffmpeg_bin=config.ffmpeg_bin)
+        argv = build_ffmpeg_export_command(
+            plan,
+            ffmpeg_bin=config.ffmpeg_bin,
+            threads=config.ffmpeg_threads,
+        )
 
         if on_stage is not None:
             await _maybe_await(on_stage("rendering_video", 20, "Rendering edited video with FFmpeg"))

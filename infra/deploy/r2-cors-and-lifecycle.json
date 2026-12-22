@@ -1,0 +1,52 @@
+{
+  "cors": [
+    {
+      "AllowedOrigins": [
+        "https://app.example.com"
+      ],
+      "AllowedMethods": [
+        "GET",
+        "PUT",
+        "HEAD"
+      ],
+      "AllowedHeaders": [
+        "Content-Type",
+        "Content-Length",
+        "Content-MD5",
+        "Range",
+        "Authorization",
+        "x-amz-date",
+        "x-amz-content-sha256"
+      ],
+      "ExposeHeaders": [
+        "ETag",
+        "Accept-Ranges",
+        "Content-Range",
+        "Content-Length"
+      ],
+      "MaxAgeSeconds": 3600
+    }
+  ],
+  "lifecycle_rules": [
+    {
+      "id": "expire-aborted-and-staging-uploads",
+      "prefix": "staging/",
+      "status": "Enabled",
+      "expiration_days": 2,
+      "abort_incomplete_multipart_upload_days": 1
+    },
+    {
+      "id": "expire-style-reference-temp-uploads",
+      "prefix": "workspaces/",
+      "tag_or_subpath_note": "Auto-delete style references immediately after extraction; retain lifecycle fallback for orphans > 30 days under */style-references/",
+      "status": "Enabled",
+      "expiration_days": 30
+    },
+    {
+      "id": "expire-ephemeral-exports-after-retention",
+      "prefix": "exports/",
+      "status": "Enabled",
+      "expiration_days": 30
+    }
+  ]
+}

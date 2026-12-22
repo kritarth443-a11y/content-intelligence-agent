@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 import logging
 from pathlib import Path
@@ -11,6 +12,13 @@ from arq import Retry
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.observability.redaction import correlation_id_ctx
+from app.reliability import (
+    compute_backoff_seconds,
+    record_dead_letter_job,
+    record_worker_cost_event,
+)
 
 from app.editing.pipeline import (
     ExportRenderConfig,
@@ -150,6 +158,20 @@ async def _fail_export(
         message=safe_msg,
         detail={"export_job_id": str(payload.export_job_id), "error_code": error_code},
     )
+    if status_value == "failed":
+        await record_dead_letter_job(
+            session,
+            task_name="render_video_export",
+            error_code=error_code,
+            error_message=safe_msg,
+            payload=payload.model_dump(mode="json"),
+            workspace_id=payload.workspace_id,
+            project_id=payload.project_id,
+            processing_job_id=payload.job_id,
+            attempts=1,
+            max_attempts=3,
+            correlation_id=correlation_id_ctx.get(),
+        )
     return {
         "status": status_value,
         "job_id": str(payload.job_id),
@@ -424,6 +446,7 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                 outro_storage_key=outro_key,
                 outro_duration_ms=outro_dur_ms,
                 outro_has_audio=outro_audio,
+                ffmpeg_threads=int(ctx.get("ffmpeg_threads", 2)),
             )
 
             await session.execute(
@@ -612,7 +635,7 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                         message=f"Retrying export job after transient error: {exc.code}",
                         detail={"job_try": job_try, "error_code": exc.code},
                     )
-            raise Retry(defer=min(60, 5 * job_try)) from exc
+            raise Retry(defer=compute_backoff_seconds(job_try, base_seconds=5.0, max_seconds=60.0)) from exc
 
         async with session_factory() as session:
             async with session.begin():
@@ -706,6 +729,21 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                     "output_storage_key": result.output_storage_key,
                     "output_size_bytes": result.output_size_bytes,
                 },
+            )
+            export_sec = max(1.0, float(probe_meta.duration_ms or 0) / 1000.0)
+            est_export_cost = (Decimal(str(export_sec)) / Decimal("60")) * Decimal("0.006000")
+            await record_worker_cost_event(
+                session,
+                workspace_id=payload.workspace_id,
+                project_id=payload.project_id,
+                job_id=payload.job_id,
+                category="video_export",
+                provider="ffmpeg",
+                operation="render_video_export",
+                units=export_sec,
+                unit_kind="seconds",
+                estimated_cost_usd=est_export_cost,
+                metadata={"export_job_id": str(payload.export_job_id)},
             )
 
     return {

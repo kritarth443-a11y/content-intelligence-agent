@@ -17,6 +17,7 @@ from app.domain.tenant import TenantContext
 from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.queue.arq_client import ArqJobDispatcher, RedisQueueManager
 from app.infrastructure.storage.base import StorageBackend
+from app.observability import CacheBackend
 from app.services.auth_service import AuthService
 from app.services.billing import BillingProvider
 from app.services.clip_service import ClipService
@@ -25,6 +26,7 @@ from app.services.export_service import ExportService
 from app.services.health_service import HealthService
 from app.services.intelligence_service import IntelligenceService
 from app.services.malware_scan import MalwareScanner, NoOpDevMalwareScanner
+from app.services.ops_service import OpsService
 from app.services.project_service import ProjectService
 from app.services.publishing_service import PublishingService
 from app.services.style_coach_service import StyleCoachService
@@ -73,6 +75,30 @@ def get_storage_backend(request: Request) -> StorageBackend:
 def get_malware_scanner(request: Request) -> MalwareScanner:
     scanner = getattr(request.app.state, "malware_scanner", None)
     return cast(MalwareScanner, scanner) if scanner is not None else NoOpDevMalwareScanner()
+
+
+def get_cache_backend(request: Request) -> CacheBackend | None:
+    return cast(CacheBackend | None, getattr(request.app.state, "cache_backend", None))
+
+
+def get_ops_service(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+    storage: StorageBackend = Depends(get_storage_backend),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+    db_manager: DatabaseManager = Depends(get_db_manager),
+    redis_manager: RedisQueueManager = Depends(get_redis_manager),
+) -> OpsService:
+    return OpsService(
+        session=session,
+        settings=settings,
+        dispatcher=dispatcher,
+        cache=get_cache_backend(request),
+        storage=storage,
+        db_manager=db_manager,
+        redis_manager=redis_manager,
+    )
 
 
 def get_auth_service(
