@@ -7,7 +7,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-EnvironmentName = Literal["development", "test", "production"]
+EnvironmentName = Literal["development", "test", "staging", "production"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     )
 
     env: EnvironmentName = Field(default="development")
+    debug: bool = Field(default=False)
     app_name: str = Field(default="Content Intelligence Agent", min_length=1)
     api_version: str = Field(default="0.1.0", min_length=1)
     log_level: LogLevel = Field(default="INFO")
@@ -75,6 +76,29 @@ class Settings(BaseSettings):
     billing_provider: Literal["none", "stripe", "razorpay"] = Field(default="none")
     billing_webhook_secret: str | None = Field(default=None)
 
+    # Phase 12: Production Security, Secrets, Observability, TLS & Malware Scanning
+    secret_key: str = Field(default="dev-only-secret-key-not-for-production-use")
+    session_secret: str = Field(default="dev-only-session-secret-not-for-production-use")
+    integration_encryption_key: str | None = Field(default=None)
+    ops_metrics_token: str | None = Field(default=None)
+    db_statement_timeout_ms: int = Field(default=15000, ge=1000, le=120000)
+    allow_non_tls_db_in_private_vpc: bool = Field(default=False)
+    allow_non_tls_redis_in_private_vpc: bool = Field(default=False)
+    trusted_proxy_ips: list[str] = Field(default_factory=list)
+    rate_limit_enabled: bool = Field(default=True)
+    rate_limit_fail_closed_in_prod: bool = Field(default=False)
+    enable_hsts: bool = Field(default=False)
+
+    malware_scanner_mode: Literal["noop", "clamav"] = Field(default="noop")
+    allow_unscanned_uploads_in_prod: bool = Field(default=False)
+    clamav_host: str = Field(default="clamav", min_length=1)
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_seconds: float = Field(default=10.0, gt=0.5, le=60.0)
+
+    error_tracker_backend: Literal["null", "sentry"] = Field(default="null")
+    sentry_dsn: str | None = Field(default=None)
+    presigned_url_ttl_seconds: int = Field(default=900, ge=60, le=900)
+
     @property
     def effective_cookie_secure(self) -> bool:
         if self.cookie_secure is not None:
@@ -101,7 +125,9 @@ class Settings(BaseSettings):
         stt = self.transcription_provider.strip().lower()
         uses_mock = llm == "mock" or stt == "mock"
 
-        if self.env == "production":
+        if self.env in {"staging", "production"}:
+            if self.debug:
+                raise ValueError("DEBUG=true is strictly forbidden in staging/production.")
             if self.allow_mock_providers or uses_mock:
                 raise ValueError(
                     "Mock providers and ALLOW_MOCK_PROVIDERS=true are strictly forbidden in ENV=production."

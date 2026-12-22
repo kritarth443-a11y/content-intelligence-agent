@@ -18,7 +18,7 @@ class WorkerConfig(BaseSettings):
         case_sensitive=False,
     )
 
-    env: Literal["development", "test", "production"] = Field(default="development")
+    env: Literal["development", "test", "staging", "production"] = Field(default="development")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(default="INFO")
     database_url: str = Field(
         default="postgresql+asyncpg://cia_user:change_me_local_only@localhost:5432/content_intelligence"
@@ -67,6 +67,17 @@ class WorkerConfig(BaseSettings):
     style_reference_max_duration_seconds: int = Field(default=300, ge=10, le=1800)
     export_ffmpeg_timeout_seconds: float = Field(default=600.0, gt=5.0, le=3600.0)
 
+    # Phase 12: Production Security, Worker Scaling, Threads, Storage & Reliability
+    storage_backend: Literal["local", "s3"] = Field(default="local")
+    integration_encryption_key: str | None = Field(default=None)
+    allow_non_tls_db_in_private_vpc: bool = Field(default=False)
+    allow_non_tls_redis_in_private_vpc: bool = Field(default=False)
+    ffmpeg_threads: int = Field(default=2, ge=1, le=32)
+    worker_profile: Literal["all", "io", "media"] = Field(default="all")
+    worker_concurrency_max_per_workspace: int = Field(default=4, ge=1, le=64)
+    worker_heartbeat_ttl_seconds: int = Field(default=45, ge=10, le=300)
+    db_statement_timeout_ms: int = Field(default=15000, ge=1000, le=120000)
+
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
@@ -83,11 +94,11 @@ class WorkerConfig(BaseSettings):
 
     @model_validator(mode="after")
     def reject_mock_providers_in_production(self) -> WorkerConfig:
-        if self.env == "production" and self.transcription_provider in {"fake", "mock"}:
+        if self.env in {"staging", "production"} and self.transcription_provider in {"fake", "mock"}:
             raise ValueError(
                 "TRANSCRIPTION_PROVIDER cannot use mock/fake providers when ENV=production."
             )
-        if self.env == "production" and self.llm_provider in {"fake", "mock"}:
+        if self.env in {"staging", "production"} and self.llm_provider in {"fake", "mock"}:
             raise ValueError(
                 "LLM_PROVIDER cannot use mock/fake providers when ENV=production."
             )

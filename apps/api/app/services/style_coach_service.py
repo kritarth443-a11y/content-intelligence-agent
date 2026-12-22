@@ -64,6 +64,7 @@ from app.infrastructure.db.models import (
     LLMUsageRecord,
     ProcessingJob,
     Project,
+    SecurityAuditLog,
     StyleBlueprint,
     StyleCoachingReport,
     StyleReferenceVideo,
@@ -73,6 +74,12 @@ from app.infrastructure.db.models import (
 from app.infrastructure.storage.base import StorageBackend
 from app.infrastructure.storage.keys import generate_style_reference_storage_key
 from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
+from app.services.malware_scan import (
+    MalwareDetectedError,
+    MalwareScanner,
+    MalwareScannerUnavailableError,
+    NoOpDevMalwareScanner,
+)
 from app.services.quotas import QuotaService
 
 if TYPE_CHECKING:
@@ -193,12 +200,14 @@ class StyleCoachService:
         dispatcher: JobDispatcher,
         settings: Settings,
         tenant: TenantContext,
+        malware_scanner: MalwareScanner | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
         self._tenant = tenant
+        self._malware_scanner = malware_scanner or NoOpDevMalwareScanner()
 
     async def _require_blueprint(self, blueprint_id: uuid.UUID) -> StyleBlueprint:
         stmt = (
@@ -354,6 +363,8 @@ class StyleCoachService:
 
         header_buf = bytearray()
         header_checked = False
+        scan_buf = bytearray()
+        scan_cap = 1024 * 1024
         hasher = hashlib.sha256()
         total_bytes = 0
 
@@ -372,6 +383,8 @@ class StyleCoachService:
                     if len(header_buf) >= 12:
                         validate_video_magic_bytes(bytes(header_buf), ext)
                         header_checked = True
+                if len(scan_buf) < scan_cap:
+                    scan_buf.extend(chunk[: scan_cap - len(scan_buf)])
                 hasher.update(chunk)
                 yield chunk
 
@@ -394,6 +407,37 @@ class StyleCoachService:
         except AppError:
             await self._storage.delete(storage_key)
             raise
+
+        try:
+            await self._malware_scanner.scan_bytes(bytes(scan_buf), filename=filename)
+        except MalwareDetectedError as exc:
+            await self._storage.delete(storage_key)
+            self._session.add(
+                SecurityAuditLog(
+                    workspace_id=self._tenant.workspace_id,
+                    actor_user_id=self._tenant.user_id,
+                    action="style_reference.malware_detected",
+                    target_type="style_blueprint",
+                    target_id=str(bp.id),
+                    metadata_json={"signature": exc.signature, "filename": filename[:120]},
+                )
+            )
+            await self._session.commit()
+            raise AppError(
+                code="malware_detected",
+                message="Uploaded style reference video failed malware security scanning.",
+                status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            ) from exc
+        except MalwareScannerUnavailableError as exc:
+            if not getattr(self._settings, "allow_unscanned_uploads_in_prod", False) and str(
+                getattr(self._settings, "env", "development")
+            ) in {"staging", "production"}:
+                await self._storage.delete(storage_key)
+                raise AppError(
+                    code="malware_scanner_unavailable",
+                    message="Security malware scanner is temporarily unavailable.",
+                    status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+                ) from exc
 
         digest = hasher.hexdigest()
         dup_stmt = select(StyleReferenceVideo).where(

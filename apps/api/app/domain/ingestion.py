@@ -258,3 +258,49 @@ class StyleActionStatus(StrEnum):
     DISMISSED = "dismissed"
 
 
+class CostCategory(StrEnum):
+    LLM_ANALYSIS = "llm_analysis"
+    LLM_CLIPS = "llm_clips"
+    LLM_PUBLISHING = "llm_publishing"
+    LLM_STYLE_COACH = "llm_style_coach"
+    TRANSCRIPTION = "transcription"
+    COMPUTE_MEDIA = "compute_media"
+    VIDEO_EXPORT = "video_export"
+    STORAGE = "storage"
+
+
+class CostUnitKind(StrEnum):
+    TOKENS = "tokens"
+    SECONDS = "seconds"
+    BYTES = "bytes"
+    REQUEST = "request"
+
+
+class DeadLetterJobStatus(StrEnum):
+    PENDING_REVIEW = "pending_review"
+    REPLAYED = "replayed"
+    DISCARDED = "discarded"
+
+
+class FeedbackCategory(StrEnum):
+    BUG = "bug"
+    FEATURE_REQUEST = "feature_request"
+    QUALITY_ISSUE = "quality_issue"
+    BILLING_QUESTION = "billing_question"
+    OTHER = "other"
+
+
+class FeedbackSeverity(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class FeedbackStatus(StrEnum):
+    OPEN = "open"
+    TRIAGED = "triaged"
+    RESOLVED = "resolved"
+    WONT_FIX = "wont_fix"
+
+

@@ -7,14 +7,19 @@ import sys
 from typing import Any
 
 
+from app.observability.redaction import (
+    REDACTION_TOKEN,
+    correlation_id_ctx,
+    redact_string,
+    redact_value,
+)
+
 _REDACTED_KEYS = frozenset({"password", "token", "secret", "api_key", "authorization"})
 
 
 def _redact_mapping(data: dict[str, Any]) -> dict[str, Any]:
-    return {
-        k: ("[REDACTED]" if any(m in k.lower() for m in _REDACTED_KEYS) else v)
-        for k, v in data.items()
-    }
+    result = redact_value(data)
+    return result if isinstance(result, dict) else {"value": REDACTION_TOKEN}
 
 
 class WorkerJsonFormatter(logging.Formatter):
@@ -31,13 +36,14 @@ class WorkerJsonFormatter(logging.Formatter):
             "service": "cia-worker",
             "env": self._env,
             "logger": record.name,
-            "message": record.getMessage(),
+            "correlation_id": correlation_id_ctx.get(),
+            "message": redact_string(record.getMessage()),
         }
         extra = getattr(record, "extra_fields", None)
         if isinstance(extra, dict):
             payload.update(_redact_mapping(extra))
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = redact_string(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
 
 

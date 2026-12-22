@@ -24,6 +24,7 @@ from app.services.email import EmailProvider
 from app.services.export_service import ExportService
 from app.services.health_service import HealthService
 from app.services.intelligence_service import IntelligenceService
+from app.services.malware_scan import MalwareScanner, NoOpDevMalwareScanner
 from app.services.project_service import ProjectService
 from app.services.publishing_service import PublishingService
 from app.services.style_coach_service import StyleCoachService
@@ -69,6 +70,11 @@ def get_storage_backend(request: Request) -> StorageBackend:
     return cast(StorageBackend, request.app.state.storage_backend)
 
 
+def get_malware_scanner(request: Request) -> MalwareScanner:
+    scanner = getattr(request.app.state, "malware_scanner", None)
+    return cast(MalwareScanner, scanner) if scanner is not None else NoOpDevMalwareScanner()
+
+
 def get_auth_service(
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_app_settings),
@@ -99,6 +105,7 @@ def get_upload_service(
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
     tenant: TenantContext = Depends(get_current_tenant),
+    malware_scanner: MalwareScanner = Depends(get_malware_scanner),
 ) -> UploadService:
     return UploadService(
         session=session,
@@ -106,6 +113,7 @@ def get_upload_service(
         dispatcher=dispatcher,
         settings=settings,
         tenant=tenant,
+        malware_scanner=malware_scanner,
     )
 
 
@@ -187,6 +195,7 @@ def get_export_service(
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
     tenant: TenantContext = Depends(get_current_tenant),
+    malware_scanner: MalwareScanner = Depends(get_malware_scanner),
 ) -> ExportService:
     return ExportService(
         session=session,
@@ -194,6 +203,7 @@ def get_export_service(
         dispatcher=dispatcher,
         settings=settings,
         tenant=tenant,
+        malware_scanner=malware_scanner,
     )
 
 
@@ -203,6 +213,7 @@ def get_style_coach_service(
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
     tenant: TenantContext = Depends(get_current_tenant),
+    malware_scanner: MalwareScanner = Depends(get_malware_scanner),
 ) -> StyleCoachService:
     return StyleCoachService(
         session=session,
@@ -210,4 +221,5 @@ def get_style_coach_service(
         dispatcher=dispatcher,
         settings=settings,
         tenant=tenant,
+        malware_scanner=malware_scanner,
     )

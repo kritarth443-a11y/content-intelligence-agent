@@ -34,13 +34,19 @@ from app.domain.validation import (
     validate_job_transition,
     validate_video_magic_bytes,
 )
-from app.infrastructure.db.models import JobEvent, ProcessingJob, Project, Video, VideoAsset
+from app.infrastructure.db.models import JobEvent, ProcessingJob, Project, SecurityAuditLog, Video, VideoAsset
 from app.infrastructure.storage.base import StorageBackend
 from app.infrastructure.storage.keys import (
     generate_staging_storage_key,
     generate_video_storage_key,
 )
 from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
+from app.services.malware_scan import (
+    MalwareDetectedError,
+    MalwareScanner,
+    MalwareScannerUnavailableError,
+    NoOpDevMalwareScanner,
+)
 from app.services.project_service import ProjectService
 from app.services.quotas import QuotaService
 
@@ -57,12 +63,14 @@ class UploadService:
         dispatcher: JobDispatcher,
         settings: Settings,
         tenant: TenantContext | None = None,
+        malware_scanner: MalwareScanner | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
         self._tenant = tenant
+        self._malware_scanner = malware_scanner or NoOpDevMalwareScanner()
 
     async def initiate_upload(
         self,
@@ -134,6 +142,8 @@ class UploadService:
         max_bytes = self._settings.max_upload_bytes
         header_buf = bytearray()
         header_checked = False
+        scan_buf = bytearray()
+        scan_cap = 1024 * 1024
         hasher = hashlib.sha256()
         total_bytes = 0
 
@@ -152,6 +162,8 @@ class UploadService:
                     if len(header_buf) >= 12:
                         validate_video_magic_bytes(bytes(header_buf), video.extension)
                         header_checked = True
+                if len(scan_buf) < scan_cap:
+                    scan_buf.extend(chunk[: scan_cap - len(scan_buf)])
                 hasher.update(chunk)
                 yield chunk
 
@@ -176,6 +188,43 @@ class UploadService:
         except AppError:
             await self._storage.delete(staging_key)
             raise
+
+        try:
+            await self._malware_scanner.scan_bytes(
+                bytes(scan_buf), filename=video.original_filename
+            )
+        except MalwareDetectedError as exc:
+            await self._storage.delete(staging_key)
+            ws_id = self._tenant.workspace_id if self._tenant is not None else None
+            self._session.add(
+                SecurityAuditLog(
+                    workspace_id=ws_id,
+                    actor_user_id=self._tenant.user_id if self._tenant is not None else None,
+                    action="upload.malware_detected",
+                    target_type="video",
+                    target_id=str(video.id),
+                    metadata_json={
+                        "signature": exc.signature,
+                        "filename": video.original_filename[:120],
+                    },
+                )
+            )
+            await self._session.commit()
+            raise AppError(
+                code="malware_detected",
+                message="Uploaded video failed malware security scanning.",
+                status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            ) from exc
+        except MalwareScannerUnavailableError as exc:
+            if not getattr(self._settings, "allow_unscanned_uploads_in_prod", False) and str(
+                getattr(self._settings, "env", "development")
+            ) in {"staging", "production"}:
+                await self._storage.delete(staging_key)
+                raise AppError(
+                    code="malware_scanner_unavailable",
+                    message="Security malware scanner is temporarily unavailable.",
+                    status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+                ) from exc
 
         digest = hasher.hexdigest()
         video.file_size_bytes = total_bytes

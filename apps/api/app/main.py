@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-import uuid
-
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.lifespan import app_lifespan
-from app.core.logging import request_id_ctx
+from app.middleware.security import (
+    RateLimitMiddleware,
+    RequestCorrelationMiddleware,
+    SecurityHeadersMiddleware,
+)
 
 
 def create_app() -> FastAPI:
@@ -34,25 +35,25 @@ def create_app() -> FastAPI:
             "Content-Type",
             "Range",
             "X-CSRF-Token",
+            "X-Correlation-ID",
             "X-Request-ID",
             "X-Workspace-Id",
         ],
     )
 
-    @application.middleware("http")
-    async def attach_request_id(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-        request.state.request_id = req_id
-        token = request_id_ctx.set(req_id)
-        try:
-            response = await call_next(request)
-        finally:
-            request_id_ctx.reset(token)
-        response.headers["X-Request-ID"] = req_id
-        return response
+    application.add_middleware(
+        RateLimitMiddleware,
+        enabled=settings.rate_limit_enabled,
+        fail_closed_on_redis_error=(
+            settings.env in {"staging", "production"} and settings.rate_limit_fail_closed_in_prod
+        ),
+        trusted_proxy_ips=tuple(settings.trusted_proxy_ips),
+    )
+    application.add_middleware(
+        SecurityHeadersMiddleware,
+        enable_hsts=settings.enable_hsts or settings.env == "production",
+    )
+    application.add_middleware(RequestCorrelationMiddleware)
 
     register_exception_handlers(application)
     application.include_router(api_v1_router)

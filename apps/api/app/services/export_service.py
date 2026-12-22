@@ -66,6 +66,7 @@ from app.infrastructure.db.models import (
     JobEvent,
     ProcessingJob,
     Project,
+    SecurityAuditLog,
     SubtitleTrack,
     Transcript,
     TranscriptSegment,
@@ -77,6 +78,12 @@ from app.infrastructure.storage.keys import (
     generate_subtitle_storage_key,
 )
 from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
+from app.services.malware_scan import (
+    MalwareDetectedError,
+    MalwareScanner,
+    MalwareScannerUnavailableError,
+    NoOpDevMalwareScanner,
+)
 from app.services.project_service import ProjectService
 from app.services.quotas import QuotaService
 
@@ -115,12 +122,14 @@ class ExportService:
         dispatcher: JobDispatcher,
         settings: Settings,
         tenant: TenantContext | None = None,
+        malware_scanner: MalwareScanner | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
         self._tenant = tenant
+        self._malware_scanner = malware_scanner or NoOpDevMalwareScanner()
         self._projects = ProjectService(session=session, storage=storage, tenant=tenant)
 
     async def _workspace_id(self) -> uuid.UUID:
@@ -308,6 +317,37 @@ class ExportService:
 
             asset_id = uuid.uuid4()
             storage_key = generate_brand_asset_storage_key(workspace_id, asset_id, ext)
+            spooled.seek(0)
+            scan_probe = spooled.read(min(total_bytes, 1024 * 1024))
+            try:
+                await self._malware_scanner.scan_bytes(scan_probe, filename=filename)
+            except MalwareDetectedError as exc:
+                self._session.add(
+                    SecurityAuditLog(
+                        workspace_id=workspace_id,
+                        actor_user_id=self._tenant.user_id if self._tenant is not None else None,
+                        action="brand_asset.malware_detected",
+                        target_type="brand_asset",
+                        target_id=str(asset_id),
+                        metadata_json={"signature": exc.signature, "filename": filename[:120]},
+                    )
+                )
+                await self._session.commit()
+                raise AppError(
+                    code="malware_detected",
+                    message="Uploaded brand asset failed malware security scanning.",
+                    status_code=422,
+                ) from exc
+            except MalwareScannerUnavailableError as exc:
+                if not getattr(self._settings, "allow_unscanned_uploads_in_prod", False) and str(
+                    getattr(self._settings, "env", "development")
+                ) in {"staging", "production"}:
+                    raise AppError(
+                        code="malware_scanner_unavailable",
+                        message="Security malware scanner is temporarily unavailable.",
+                        status_code=503,
+                    ) from exc
+
             spooled.seek(0)
 
             async def _spooled_chunks() -> AsyncIterator[bytes]:

@@ -21,11 +21,14 @@ class DatabaseManager:
 
     def __init__(self, settings: Settings) -> None:
         self._timeout_seconds = settings.db_ping_timeout_seconds
+        statement_timeout = int(getattr(settings, "db_statement_timeout_ms", 15000))
         self._engine: AsyncEngine = create_async_engine(
             settings.database_url,
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
+            pool_recycle=1800,
             pool_pre_ping=True,
+            connect_args={"server_settings": {"statement_timeout": str(statement_timeout)}},
         )
         self._session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
             bind=self._engine,

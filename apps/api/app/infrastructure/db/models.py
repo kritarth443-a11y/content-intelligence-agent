@@ -30,6 +30,9 @@ from app.domain.ingestion import (
     ClipReviewStatus,
     ClipRunStatus,
     ClipSourceType,
+    CostCategory,
+    CostUnitKind,
+    DeadLetterJobStatus,
     ExportAspectRatio,
     ExportBackgroundStyle,
     ExportJobStatus,
@@ -37,6 +40,9 @@ from app.domain.ingestion import (
     ExportOutputFormat,
     ExportQualityPreset,
     ExportResolution,
+    FeedbackCategory,
+    FeedbackSeverity,
+    FeedbackStatus,
     InvitationStatus,
     PipelineJobStatus,
     PlanCode,
@@ -1692,6 +1698,194 @@ class StyleCoachingReport(Base):
     blueprint: Mapped[StyleBlueprint] = relationship(back_populates="coaching_reports")
     usage_records: Mapped[list[LLMUsageRecord]] = relationship(
         back_populates="style_coaching_report", cascade="all, delete-orphan"
+    )
+
+
+class CostLedgerEvent(Base):
+    """Per-workspace cost attribution ledger across LLM, transcription, media, export, and storage."""
+
+    __tablename__ = "cost_ledger_events"
+    __table_args__ = (
+        CheckConstraint(
+            f"category IN ('{CostCategory.LLM_ANALYSIS.value}', '{CostCategory.LLM_CLIPS.value}', "
+            f"'{CostCategory.LLM_PUBLISHING.value}', '{CostCategory.LLM_STYLE_COACH.value}', "
+            f"'{CostCategory.TRANSCRIPTION.value}', '{CostCategory.COMPUTE_MEDIA.value}', "
+            f"'{CostCategory.VIDEO_EXPORT.value}', '{CostCategory.STORAGE.value}')",
+            name="cost_ledger_events_category_valid",
+        ),
+        CheckConstraint("units >= 0", name="cost_ledger_events_units_non_neg"),
+        CheckConstraint("estimated_cost_usd >= 0", name="cost_ledger_events_cost_non_neg"),
+        Index("ix_cost_ledger_events_ws_period_cat", "workspace_id", "billing_period", "category"),
+        Index("ix_cost_ledger_events_ws_created", "workspace_id", "created_at"),
+        Index("ix_cost_ledger_events_job_id", "job_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    operation: Mapped[str] = mapped_column(String(96), nullable=False)
+    units: Mapped[Decimal] = mapped_column(
+        Numeric(18, 6), default=Decimal("0.000000"), nullable=False
+    )
+    unit_kind: Mapped[str] = mapped_column(
+        String(24), default=CostUnitKind.REQUEST.value, nullable=False
+    )
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), default=Decimal("0.000000"), nullable=False
+    )
+    billing_period: Mapped[str] = mapped_column(String(7), nullable=False)
+    metadata_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WorkspaceCostPolicy(Base):
+    """Per-workspace cost guardrails, soft/hard spending caps, and concurrency circuit breakers."""
+
+    __tablename__ = "workspace_cost_policies"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", name="uq_workspace_cost_policies_workspace_id"),
+        CheckConstraint(
+            "alert_threshold_pct >= 1 AND alert_threshold_pct <= 100",
+            name="workspace_cost_policies_alert_pct_range",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    monthly_soft_cap_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    monthly_hard_cap_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    daily_hard_cap_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    per_job_max_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    max_concurrent_jobs: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enforce_hard_caps: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    alert_threshold_pct: Mapped[int] = mapped_column(Integer, default=80, nullable=False)
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class DeadLetterJob(Base):
+    """Persistent dead-letter queue record for worker jobs exceeding retry thresholds."""
+
+    __tablename__ = "dead_letter_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ('{DeadLetterJobStatus.PENDING_REVIEW.value}', "
+            f"'{DeadLetterJobStatus.REPLAYED.value}', '{DeadLetterJobStatus.DISCARDED.value}')",
+            name="dead_letter_jobs_status_valid",
+        ),
+        CheckConstraint("attempts >= 1", name="dead_letter_jobs_attempts_pos"),
+        CheckConstraint("max_attempts >= 1", name="dead_letter_jobs_max_attempts_pos"),
+        Index("ix_dead_letter_jobs_status_failed", "status", "last_failed_at"),
+        Index("ix_dead_letter_jobs_ws_status", "workspace_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    processing_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("processing_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    arq_job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    task_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    payload_sanitized: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    error_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    error_message: Mapped[str] = mapped_column(String(500), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), default=DeadLetterJobStatus.PENDING_REVIEW.value, nullable=False
+    )
+    correlation_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    first_failed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    last_failed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    replayed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    replayed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class FeedbackSubmission(Base):
+    """Structured in-app launch feedback & operational bug triage record."""
+
+    __tablename__ = "feedback_submissions"
+    __table_args__ = (
+        CheckConstraint(
+            f"category IN ('{FeedbackCategory.BUG.value}', '{FeedbackCategory.FEATURE_REQUEST.value}', "
+            f"'{FeedbackCategory.QUALITY_ISSUE.value}', '{FeedbackCategory.BILLING_QUESTION.value}', "
+            f"'{FeedbackCategory.OTHER.value}')",
+            name="feedback_submissions_category_valid",
+        ),
+        CheckConstraint(
+            f"severity IN ('{FeedbackSeverity.LOW.value}', '{FeedbackSeverity.MEDIUM.value}', "
+            f"'{FeedbackSeverity.HIGH.value}', '{FeedbackSeverity.CRITICAL.value}')",
+            name="feedback_submissions_severity_valid",
+        ),
+        CheckConstraint(
+            f"status IN ('{FeedbackStatus.OPEN.value}', '{FeedbackStatus.TRIAGED.value}', "
+            f"'{FeedbackStatus.RESOLVED.value}', '{FeedbackStatus.WONT_FIX.value}')",
+            name="feedback_submissions_status_valid",
+        ),
+        Index("ix_feedback_submissions_ws_created", "workspace_id", "created_at"),
+        Index("ix_feedback_submissions_status_sev_created", "status", "severity", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    severity: Mapped[str] = mapped_column(
+        String(24), default=FeedbackSeverity.MEDIUM.value, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    page_route: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    browser_info: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default=FeedbackStatus.OPEN.value, nullable=False)
+    triage_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    triaged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
 
 
