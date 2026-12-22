@@ -96,7 +96,7 @@ afterEach(() => {
 });
 
 describe("AppShell navigation and layout", () => {
-  it("renders all 8 primary nav items, active aria-current='page', and active workspace card", async () => {
+  it("renders all 9 primary nav items, active aria-current='page', and active workspace card", async () => {
     currentPathname = "/dashboard";
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => makeHealthResponse("ok", 200));
 
@@ -115,6 +115,7 @@ describe("AppShell navigation and layout", () => {
       { label: "Clips", href: "/clips" },
       { label: "Publishing", href: "/publishing" },
       { label: "Exports", href: "/exports" },
+      { label: "Style Coach", href: "/style-coach" },
       { label: "Settings", href: "/settings" },
     ];
 

@@ -563,6 +563,12 @@ export function ProjectDetailsView({ projectId, initialJobId }: ProjectDetailsVi
         >
           Clips
         </Link>
+        <Link
+          href={`/style-coach?project=${encodedProjectId}${primaryVideo ? `&video=${encodeURIComponent(primaryVideo.id)}` : ""}`}
+          className="rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-1.5 text-sm font-medium text-sky-300 transition-colors hover:border-sky-500/40 hover:bg-sky-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+        >
+          Compare with Style Blueprint
+        </Link>
       </nav>
 
       <Card>

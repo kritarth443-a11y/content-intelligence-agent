@@ -2708,3 +2708,470 @@ export async function listWorkspaceAuditLogs(
     { method: "GET", signal },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 11.5: Creator Style Blueprints & Editing Coach
+// ---------------------------------------------------------------------------
+
+export type StyleBlueprintStatus =
+  | "draft"
+  | "queued"
+  | "processing"
+  | "ready"
+  | "failed"
+  | "archived";
+
+export type StyleReferenceVideoStatus =
+  | "uploaded"
+  | "queued"
+  | "extracting"
+  | "completed"
+  | "failed"
+  | "cleaned_up";
+
+export type StyleCoachingStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "retrying";
+
+export type StyleActionStatus = "open" | "applied" | "dismissed";
+
+export type StyleActionCategory =
+  | "hook_delay"
+  | "cut_rhythm"
+  | "dead_air"
+  | "speaking_pace"
+  | "loudness"
+  | "narrative_structure"
+  | "caption_pacing"
+  | "cta_placement";
+
+export interface ApiStyleRangeSummary {
+  min: number;
+  median: number;
+  max: number;
+}
+
+export interface ApiStyleReferenceVideo {
+  id: string;
+  workspace_id: string;
+  blueprint_id: string;
+  original_filename: string;
+  storage_key: string | null;
+  is_source_deleted: boolean;
+  sha256: string;
+  file_size_bytes: number;
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  has_audio: boolean | null;
+  status: StyleReferenceVideoStatus;
+  extracted_metrics: Record<string, unknown>;
+  error_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiStyleBlueprint {
+  id: string;
+  workspace_id: string;
+  created_by_user_id: string;
+  name: string;
+  description: string | null;
+  creator_label: string | null;
+  status: StyleBlueprintStatus;
+  inspiration_attestation_accepted: boolean;
+  auto_delete_references_after_extract: boolean;
+  reference_count: number;
+  quantitative_profile: Record<string, unknown>;
+  narrative_profile: Record<string, unknown>;
+  generated_export_template_id: string | null;
+  provider: string | null;
+  model: string | null;
+  prompt_version: string | null;
+  schema_version: string | null;
+  limitations_disclosure: string;
+  validation_warnings: string[];
+  error_code: string | null;
+  references: ApiStyleReferenceVideo[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiStyleBlueprintList {
+  total: number;
+  items: ApiStyleBlueprint[];
+}
+
+export interface ApiStyleBlueprintCreateRequest {
+  name: string;
+  description?: string | null;
+  creator_label?: string | null;
+  inspiration_attestation_accepted: boolean;
+  auto_delete_references_after_extract?: boolean;
+}
+
+export interface ApiStyleBlueprintUpdateRequest {
+  name?: string;
+  description?: string | null;
+  creator_label?: string | null;
+  auto_delete_references_after_extract?: boolean;
+  status?: StyleBlueprintStatus;
+}
+
+export interface ApiStyleExtractTriggerResponse {
+  blueprint_id: string;
+  status: StyleBlueprintStatus;
+  arq_job_id: string | null;
+  already_active: boolean;
+}
+
+export interface ApiGenerateTemplateFromBlueprintResponse {
+  blueprint_id: string;
+  export_template_id: string;
+  name: string;
+  aspect_ratio: string;
+  audio_normalize: boolean;
+}
+
+export interface ApiStyleGapMetricItem {
+  metric: string;
+  label: string;
+  actual: number | null;
+  target_min: number | null;
+  target_max: number | null;
+  delta: number | null;
+  severity: "on_target" | "minor_gap" | "major_gap";
+  unit: string;
+  note: string;
+}
+
+export interface ApiStyleCoachingAction {
+  id: string;
+  category: StyleActionCategory;
+  priority: "high" | "medium" | "low";
+  start_ms: number;
+  end_ms: number;
+  segment_ids: string[];
+  observation: string;
+  recommended_edit: string;
+  expected_structural_effect: string;
+  reference_target_summary: string;
+  status: StyleActionStatus;
+}
+
+export interface ApiStyleCoachingReport {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  video_id: string;
+  transcript_id: string;
+  blueprint_id: string;
+  created_by_user_id: string;
+  status: StyleCoachingStatus;
+  user_video_metrics: Record<string, unknown>;
+  gap_analysis: ApiStyleGapMetricItem[];
+  alignment_score: string | number | null;
+  dimension_scores: Record<string, string | number>;
+  timestamped_actions: ApiStyleCoachingAction[];
+  phase_handoff_presets: Record<string, unknown>;
+  generated_export_template_id: string | null;
+  provider: string | null;
+  model: string | null;
+  prompt_version: string | null;
+  schema_version: string | null;
+  limitations_disclosure: string;
+  validation_warnings: string[];
+  error_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiStyleCoachingReportList {
+  total: number;
+  items: ApiStyleCoachingReport[];
+}
+
+export interface ApiStyleCoachingTriggerRequest {
+  video_id: string;
+  blueprint_id: string;
+  use_heuristic_fallback?: boolean;
+}
+
+export interface ApiStyleCoachingTriggerResponse {
+  report_id: string;
+  job_id: string;
+  arq_job_id: string | null;
+  status: StyleCoachingStatus;
+  already_active: boolean;
+}
+
+export interface ApiStyleUsageSummary {
+  blueprint_id: string;
+  total_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_estimated_cost_usd: string | number;
+  records: Array<{
+    id: string;
+    stage: string;
+    provider: string;
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: string | number;
+    latency_ms: number;
+    status: string;
+    error_code: string | null;
+    created_at: string;
+  }>;
+}
+
+export async function listStyleBlueprints(signal?: AbortSignal): Promise<ApiStyleBlueprintList> {
+  return requestJson<ApiStyleBlueprintList>("/api/v1/style-blueprints", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function getStyleBlueprint(
+  blueprintId: string,
+  signal?: AbortSignal,
+): Promise<ApiStyleBlueprint> {
+  return requestJson<ApiStyleBlueprint>(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function createStyleBlueprint(
+  payload: ApiStyleBlueprintCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiStyleBlueprint> {
+  return requestJson<ApiStyleBlueprint>("/api/v1/style-blueprints", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function updateStyleBlueprint(
+  blueprintId: string,
+  payload: ApiStyleBlueprintUpdateRequest,
+  signal?: AbortSignal,
+): Promise<ApiStyleBlueprint> {
+  return requestJson<ApiStyleBlueprint>(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}`,
+    { method: "PATCH", body: JSON.stringify(payload), signal },
+  );
+}
+
+export async function deleteStyleBlueprint(
+  blueprintId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}`,
+    { method: "DELETE", signal },
+  );
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export function uploadStyleReferenceVideo(
+  blueprintId: string,
+  file: File,
+  options?: {
+    onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void;
+    signal?: AbortSignal;
+  },
+): Promise<ApiStyleReferenceVideo> {
+  return new Promise<ApiStyleReferenceVideo>((resolve, reject) => {
+    const url = `${getApiBaseUrl()}/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}/references`;
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+
+    const cleanup = () => {
+      options?.signal?.removeEventListener("abort", handleAbort);
+    };
+
+    const handleAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      xhr.abort();
+      cleanup();
+      const abortErr = new Error("Reference upload cancelled.");
+      abortErr.name = "AbortError";
+      reject(abortErr);
+    };
+
+    if (options?.signal?.aborted) {
+      handleAbort();
+      return;
+    }
+    options?.signal?.addEventListener("abort", handleAbort, { once: true });
+
+    xhr.open("POST", url);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("X-Filename", file.name);
+    const csrf = getApiCsrfToken();
+    if (csrf) {
+      xhr.setRequestHeader("X-CSRF-Token", csrf);
+    }
+    if (inMemoryWorkspaceId) {
+      xhr.setRequestHeader("X-Workspace-Id", inMemoryWorkspaceId);
+    }
+    if (file.type) {
+      xhr.setRequestHeader("Content-Type", file.type);
+    }
+
+    if (xhr.upload && typeof options?.onProgress === "function") {
+      xhr.upload.onprogress = (event: ProgressEvent) => {
+        const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+        const percent = total > 0 ? Math.min(100, Math.round((event.loaded / total) * 100)) : 0;
+        options.onProgress?.(percent, event.loaded, total);
+      };
+    }
+
+    xhr.onload = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as ApiStyleReferenceVideo);
+        } catch {
+          reject(new ApiClientError("Invalid JSON from style reference upload.", xhr.status));
+        }
+        return;
+      }
+      reject(parseErrorPayload(xhr.responseText, xhr.status));
+    };
+
+    xhr.onerror = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(new ApiClientError("Network error while uploading reference video.", null));
+    };
+
+    xhr.onabort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      const abortErr = new Error("Reference upload aborted.");
+      abortErr.name = "AbortError";
+      reject(abortErr);
+    };
+
+    xhr.send(file);
+  });
+}
+
+export async function deleteStyleReferenceVideo(
+  blueprintId: string,
+  referenceId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}/references/${encodeURIComponent(referenceId)}`,
+    { method: "DELETE", signal },
+  );
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+}
+
+export async function extractStyleBlueprint(
+  blueprintId: string,
+  options?: { use_heuristic_fallback?: boolean },
+  signal?: AbortSignal,
+): Promise<ApiStyleExtractTriggerResponse> {
+  return requestJson<ApiStyleExtractTriggerResponse>(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}/extract`,
+    {
+      method: "POST",
+      body: JSON.stringify({ use_heuristic_fallback: options?.use_heuristic_fallback ?? false }),
+      signal,
+    },
+  );
+}
+
+export async function generateTemplateFromBlueprint(
+  blueprintId: string,
+  signal?: AbortSignal,
+): Promise<ApiGenerateTemplateFromBlueprintResponse> {
+  return requestJson<ApiGenerateTemplateFromBlueprintResponse>(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}/generate-export-template`,
+    { method: "POST", signal },
+  );
+}
+
+export async function getStyleBlueprintUsage(
+  blueprintId: string,
+  signal?: AbortSignal,
+): Promise<ApiStyleUsageSummary> {
+  return requestJson<ApiStyleUsageSummary>(
+    `/api/v1/style-blueprints/${encodeURIComponent(blueprintId)}/usage`,
+    { method: "GET", signal },
+  );
+}
+
+export async function triggerStyleCoaching(
+  projectId: string,
+  payload: ApiStyleCoachingTriggerRequest,
+  signal?: AbortSignal,
+): Promise<ApiStyleCoachingTriggerResponse> {
+  return requestJson<ApiStyleCoachingTriggerResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/style-coaching`,
+    { method: "POST", body: JSON.stringify(payload), signal },
+  );
+}
+
+export async function listProjectStyleCoaching(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ApiStyleCoachingReportList> {
+  return requestJson<ApiStyleCoachingReportList>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/style-coaching`,
+    { method: "GET", signal },
+  );
+}
+
+export async function getStyleCoachingReport(
+  reportId: string,
+  signal?: AbortSignal,
+): Promise<ApiStyleCoachingReport> {
+  return requestJson<ApiStyleCoachingReport>(
+    `/api/v1/style-coaching/${encodeURIComponent(reportId)}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function updateStyleCoachingAction(
+  reportId: string,
+  actionId: string,
+  status: StyleActionStatus,
+  signal?: AbortSignal,
+): Promise<ApiStyleCoachingReport> {
+  return requestJson<ApiStyleCoachingReport>(
+    `/api/v1/style-coaching/${encodeURIComponent(reportId)}/actions/${encodeURIComponent(actionId)}`,
+    { method: "PATCH", body: JSON.stringify({ status }), signal },
+  );
+}

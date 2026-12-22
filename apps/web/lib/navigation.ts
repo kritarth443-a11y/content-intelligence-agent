@@ -6,6 +6,7 @@ export type NavIconKey =
   | "clips"
   | "publishing"
   | "exports"
+  | "style-coach"
   | "settings";
 
 export interface NavItem {
@@ -70,6 +71,13 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     label: "Exports",
     href: "/exports",
     description: "Clip editing, templates, burned subtitles, branding, and video downloads",
+    matchPrefix: true,
+  },
+  {
+    id: "style-coach",
+    label: "Style Coach",
+    href: "/style-coach",
+    description: "Reference pacing blueprints and timestamped editing coach",
     matchPrefix: true,
   },
   {
