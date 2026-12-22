@@ -24,6 +24,34 @@ from app.services.video_service import VideoService
 _HAS_PYDANTIC_SETTINGS = importlib.util.find_spec("pydantic_settings") is not None
 
 
+def test_job_event_lookup_preserves_authenticated_tenant_context() -> None:
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "app"
+        / "services"
+        / "video_service.py"
+    ).read_text(encoding="utf-8")
+    method = source[source.index("async def list_job_events("):]
+    assert "tenant=self._tenant" in method
+    assert "resolve_workspace_ids()" in method
+
+
+def test_processing_job_schema_supports_worker_error_message_column() -> None:
+    from pathlib import Path
+
+    api_root = Path(__file__).resolve().parents[1]
+    migration = (api_root / "alembic" / "versions" / "0002_phase3_ingestion_tables.py").read_text(
+        encoding="utf-8"
+    )
+    model = (
+        api_root / "app" / "infrastructure" / "db" / "models.py"
+    ).read_text(encoding="utf-8")
+    assert 'sa.Column("error_message", sa.Text(), nullable=True)' in migration
+    assert "error_message: Mapped[str | None]" in model
+
+
 class _FakeScalarResult:
     def __init__(self, items: list[object], single: object = None) -> None:
         self._items = items

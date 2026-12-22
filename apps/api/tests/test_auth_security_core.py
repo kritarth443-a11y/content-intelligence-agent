@@ -71,6 +71,12 @@ from app.services.quotas import (  # noqa: E402
 _HAS_ALEMBIC = importlib.util.find_spec("alembic") is not None
 
 
+def test_registration_flushes_parent_entities_before_audit_insert() -> None:
+    source = (API_ROOT / "app" / "services" / "auth_service.py").read_text(encoding="utf-8")
+    register_source = source[source.index("async def register("):]
+    assert "await self._session.flush()" in register_source
+
+
 class Phase10SecurityCoreTests(unittest.IsolatedAsyncioTestCase):
     def test_orm_mappers_configure_cleanly_and_migration_0008_chains_from_0007(self) -> None:
         # Fails immediately if any User/Workspace/WorkspaceMember multi-FK relationship is ambiguous.

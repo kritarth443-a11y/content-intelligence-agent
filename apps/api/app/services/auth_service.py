@@ -360,12 +360,14 @@ class AuthService:
         )
 
         self._session.add_all([user, workspace, membership, subscription, verify_token])
+        await self._session.flush()
         _, raw_session, raw_csrf = await self._create_session(
             user_id=user_id,
             active_workspace_id=ws_id,
             user_agent=user_agent,
             ip_prefix=ip_prefix,
         )
+        await self._session.flush()
         await self._log_audit(
             action="auth.register",
             workspace_id=ws_id,

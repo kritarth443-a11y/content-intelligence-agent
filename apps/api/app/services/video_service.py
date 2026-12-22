@@ -99,7 +99,7 @@ class VideoService:
             attempt=job.attempt,
             max_attempts=job.max_attempts,
             error_code=job.error_code,
-            error_detail=job.error_detail,
+            error_detail=job.error_detail or job.error_message,
             retryable=is_retryable_job_error(job.error_code),
             started_at=job.started_at,
             completed_at=job.completed_at,
@@ -109,12 +109,12 @@ class VideoService:
         )
 
     async def list_job_events(self, job_id: uuid.UUID) -> list[JobEventResponse]:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         job_stmt = (
             select(ProcessingJob.id)
             .join(Project, ProcessingJob.project_id == Project.id)
-            .where(ProcessingJob.id == job_id, Project.workspace_id == workspace.id)
+            .where(ProcessingJob.id == job_id, Project.workspace_id == workspace_id)
         )
         exists = (await self._session.execute(job_stmt)).scalar_one_or_none()
         if exists is None:
