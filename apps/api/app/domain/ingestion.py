@@ -177,3 +177,51 @@ class ExportJobStatus(StrEnum):
     RETRYING = "retrying"
 
 
+class WorkspaceRole(StrEnum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
+class InvitationStatus(StrEnum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
+
+
+class AuthTokenType(StrEnum):
+    EMAIL_VERIFICATION = "email_verification"
+    PASSWORD_RESET = "password_reset"
+
+
+class PlanCode(StrEnum):
+    FREE = "free"
+    PRO = "pro"
+    TEAM = "team"
+
+
+class SubscriptionStatus(StrEnum):
+    FREE = "free"
+    TRIALING = "trialing"
+    ACTIVE = "active"
+    PAST_DUE = "past_due"
+    CANCELED = "canceled"
+    INCOMPLETE = "incomplete"
+
+
+class BillingProviderType(StrEnum):
+    NONE = "none"
+    STRIPE = "stripe"
+    RAZORPAY = "razorpay"
+    MANUAL = "manual"
+
+
+class WebhookEventStatus(StrEnum):
+    RECEIVED = "received"
+    PROCESSED = "processed"
+    IGNORED = "ignored"
+    FAILED = "failed"
+
+

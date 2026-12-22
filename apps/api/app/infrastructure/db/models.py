@@ -24,6 +24,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.ingestion import (
     AnalysisStatus,
+    AuthTokenType,
+    BillingProviderType,
     BrandAssetType,
     ClipReviewStatus,
     ClipRunStatus,
@@ -35,15 +37,20 @@ from app.domain.ingestion import (
     ExportOutputFormat,
     ExportQualityPreset,
     ExportResolution,
+    InvitationStatus,
     PipelineJobStatus,
+    PlanCode,
     PublishingApprovalStatus,
     PublishingChangeType,
     PublishingStatus,
     PublishingTone,
     PublishingVideoPurpose,
+    SubscriptionStatus,
     TranscriptStatus,
     VideoAssetKind,
     VideoStatus,
+    WebhookEventStatus,
+    WorkspaceRole,
 )
 from app.infrastructure.db.base import Base
 
@@ -53,47 +60,109 @@ def utc_now() -> datetime:
 
 
 class User(Base):
-    """User identity table (dev placeholder in Phase 3; auth arrives in Phase 10)."""
+    """SaaS user identity table (supports Phase 10 auth + legacy dev placeholder flag)."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("failed_login_attempts >= 0", name="users_failed_logins_non_negative"),
+        Index("ix_users_email", "email"),
+        Index("ix_users_deleted_at", "deleted_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_dev_placeholder: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
 
     workspaces: Mapped[list[Workspace]] = relationship(
-        back_populates="owner", cascade="all, delete-orphan"
+        back_populates="owner",
+        cascade="all, delete-orphan",
+        foreign_keys="Workspace.owner_id",
     )
     projects: Mapped[list[Project]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
     )
+    sessions: Mapped[list[AuthSession]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    tokens: Mapped[list[AuthToken]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    memberships: Mapped[list[WorkspaceMember]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="WorkspaceMember.user_id",
+    )
 
 
 class Workspace(Base):
-    """Workspace boundary owning creator projects."""
+    """Multi-tenant workspace boundary owning creator projects, quotas, and storage prefix."""
 
     __tablename__ = "workspaces"
-    __table_args__ = (Index("ix_workspaces_owner_id", "owner_id"),)
+    __table_args__ = (
+        CheckConstraint(
+            f"plan_code IN ('{PlanCode.FREE.value}', '{PlanCode.PRO.value}', '{PlanCode.TEAM.value}')",
+            name="workspaces_plan_code_valid",
+        ),
+        Index("ix_workspaces_owner_id", "owner_id"),
+        Index("ix_workspaces_owner_user_id", "owner_user_id"),
+        Index("ix_workspaces_slug", "slug"),
+        Index("ix_workspaces_deleted_at", "deleted_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     slug: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    plan_code: Mapped[str] = mapped_column(
+        String(32), default=PlanCode.FREE.value, nullable=False
+    )
+    storage_prefix: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    is_personal: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
 
-    owner: Mapped[User] = relationship(back_populates="workspaces")
+    owner: Mapped[User] = relationship(
+        back_populates="workspaces",
+        foreign_keys=[owner_id],
+    )
     projects: Mapped[list[Project]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan"
+    )
+    members: Mapped[list[WorkspaceMember]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
+    invitations: Mapped[list[WorkspaceInvitation]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
+    subscription: Mapped[WorkspaceSubscription | None] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan", uselist=False
     )
 
 
@@ -1112,5 +1181,317 @@ class ExportJob(Base):
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Phase 10: SaaS Auth, Multi-Tenant Workspaces, Quotas, Billing & Audit Logs
+# ---------------------------------------------------------------------------
+
+
+class AuthSession(Base):
+    """Server-side opaque session registry (stores SHA-256 token & CSRF hashes only)."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        Index("ix_auth_sessions_user_id", "user_id"),
+        Index("ix_auth_sessions_expires_at", "expires_at"),
+        Index("ix_auth_sessions_revoked_at", "revoked_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    active_workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    csrf_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_agent: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    ip_prefix: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class AuthToken(Base):
+    """Single-use hashed verification and password reset tokens with short TTL."""
+
+    __tablename__ = "auth_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            f"token_type IN ('{AuthTokenType.EMAIL_VERIFICATION.value}', "
+            f"'{AuthTokenType.PASSWORD_RESET.value}')",
+            name="auth_tokens_type_valid",
+        ),
+        Index("ix_auth_tokens_user_id_type", "user_id", "token_type"),
+        Index("ix_auth_tokens_expires_at", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    target_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="tokens")
+
+
+class WorkspaceMember(Base):
+    """RBAC membership associating a user with a workspace under one strict role."""
+
+    __tablename__ = "workspace_members"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_workspace_members_workspace_user"),
+        CheckConstraint(
+            f"role IN ('{WorkspaceRole.OWNER.value}', '{WorkspaceRole.ADMIN.value}', "
+            f"'{WorkspaceRole.EDITOR.value}', '{WorkspaceRole.VIEWER.value}')",
+            name="workspace_members_role_valid",
+        ),
+        Index("ix_workspace_members_workspace_id", "workspace_id"),
+        Index("ix_workspace_members_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    workspace: Mapped[Workspace] = relationship(back_populates="members")
+    user: Mapped[User] = relationship(
+        back_populates="memberships",
+        foreign_keys=[user_id],
+    )
+
+
+class WorkspaceInvitation(Base):
+    """Hashed single-use email invitation bound to a normalized recipient email."""
+
+    __tablename__ = "workspace_invitations"
+    __table_args__ = (
+        CheckConstraint(
+            f"role IN ('{WorkspaceRole.ADMIN.value}', '{WorkspaceRole.EDITOR.value}', "
+            f"'{WorkspaceRole.VIEWER.value}')",
+            name="workspace_invitations_role_valid",
+        ),
+        CheckConstraint(
+            f"status IN ('{InvitationStatus.PENDING.value}', '{InvitationStatus.ACCEPTED.value}', "
+            f"'{InvitationStatus.REVOKED.value}', '{InvitationStatus.EXPIRED.value}')",
+            name="workspace_invitations_status_valid",
+        ),
+        Index("ix_workspace_invitations_workspace_id", "workspace_id"),
+        Index("ix_workspace_invitations_email", "email"),
+        Index("ix_workspace_invitations_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    invited_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default=InvitationStatus.PENDING.value, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accepted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    workspace: Mapped[Workspace] = relationship(back_populates="invitations")
+
+
+class PlanDefinition(Base):
+    """Configurable SaaS plan quota catalog (seedable defaults; display price is preview metadata)."""
+
+    __tablename__ = "plan_definitions"
+    __table_args__ = (
+        CheckConstraint(
+            f"code IN ('{PlanCode.FREE.value}', '{PlanCode.PRO.value}', '{PlanCode.TEAM.value}')",
+            name="plan_definitions_code_valid",
+        ),
+        CheckConstraint("max_workspaces >= 1", name="plan_definitions_max_workspaces_positive"),
+        CheckConstraint("max_members_per_workspace >= 1", name="plan_definitions_max_members_positive"),
+        CheckConstraint("max_video_duration_seconds >= 1", name="plan_definitions_max_dur_positive"),
+        CheckConstraint("max_monthly_videos >= 0", name="plan_definitions_max_videos_non_neg"),
+        CheckConstraint("max_storage_bytes >= 0", name="plan_definitions_max_storage_non_neg"),
+        CheckConstraint("max_monthly_exports >= 0", name="plan_definitions_max_exports_non_neg"),
+    )
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(String(400), default="", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    max_workspaces: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_members_per_workspace: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_video_duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_monthly_videos: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_storage_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    max_monthly_exports: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_monthly_llm_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), default=Decimal("0.000000"), nullable=False
+    )
+    display_price_monthly_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class WorkspaceSubscription(Base):
+    """Workspace billing/subscription state linked to BillingProvider seam."""
+
+    __tablename__ = "workspace_subscriptions"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ('{SubscriptionStatus.FREE.value}', '{SubscriptionStatus.TRIALING.value}', "
+            f"'{SubscriptionStatus.ACTIVE.value}', '{SubscriptionStatus.PAST_DUE.value}', "
+            f"'{SubscriptionStatus.CANCELED.value}', '{SubscriptionStatus.INCOMPLETE.value}')",
+            name="workspace_subscriptions_status_valid",
+        ),
+        CheckConstraint(
+            f"billing_provider IN ('{BillingProviderType.NONE.value}', "
+            f"'{BillingProviderType.STRIPE.value}', '{BillingProviderType.RAZORPAY.value}', "
+            f"'{BillingProviderType.MANUAL.value}')",
+            name="workspace_subscriptions_provider_valid",
+        ),
+        Index("ix_workspace_subscriptions_external_customer_id", "external_customer_id"),
+        Index("ix_workspace_subscriptions_external_subscription_id", "external_subscription_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    plan_code: Mapped[str] = mapped_column(
+        String(32), ForeignKey("plan_definitions.code", ondelete="RESTRICT"), default=PlanCode.FREE.value, nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), default=SubscriptionStatus.FREE.value, nullable=False
+    )
+    billing_provider: Mapped[str] = mapped_column(
+        String(24), default=BillingProviderType.NONE.value, nullable=False
+    )
+    external_customer_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    external_subscription_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    current_period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    workspace: Mapped[Workspace] = relationship(back_populates="subscription")
+
+
+class UsageCounter(Base):
+    """Atomic monthly usage counter per workspace (`YYYY-MM` UTC)."""
+
+    __tablename__ = "usage_counters"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "period_key", name="uq_usage_counters_workspace_period"),
+        CheckConstraint("videos_uploaded >= 0", name="usage_counters_videos_non_neg"),
+        CheckConstraint("processing_jobs_started >= 0", name="usage_counters_jobs_non_neg"),
+        CheckConstraint("exports_rendered >= 0", name="usage_counters_exports_non_neg"),
+        CheckConstraint("storage_bytes_used >= 0", name="usage_counters_storage_non_neg"),
+        Index("ix_usage_counters_workspace_period", "workspace_id", "period_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    period_key: Mapped[str] = mapped_column(String(7), nullable=False)
+    videos_uploaded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    processing_jobs_started: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    exports_rendered: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    storage_bytes_used: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    llm_cost_usd_used: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), default=Decimal("0.000000"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class BillingWebhookEvent(Base):
+    """Idempotent webhook receipt ledger per billing provider."""
+
+    __tablename__ = "billing_webhook_events"
+    __table_args__ = (
+        UniqueConstraint("provider", "external_event_id", name="uq_billing_webhooks_provider_event"),
+        CheckConstraint(
+            f"status IN ('{WebhookEventStatus.RECEIVED.value}', '{WebhookEventStatus.PROCESSED.value}', "
+            f"'{WebhookEventStatus.IGNORED.value}', '{WebhookEventStatus.FAILED.value}')",
+            name="billing_webhook_events_status_valid",
+        ),
+        Index("ix_billing_webhook_events_received_at", "received_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    external_event_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), default=WebhookEventStatus.RECEIVED.value, nullable=False
+    )
+    payload_sanitized: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class SecurityAuditLog(Base):
+    """Sanitized security and multi-tenant audit trail (zero passwords or raw tokens)."""
+
+    __tablename__ = "security_audit_logs"
+    __table_args__ = (
+        Index("ix_security_audit_logs_workspace_created", "workspace_id", "created_at"),
+        Index("ix_security_audit_logs_actor_user", "actor_user_id"),
+        Index("ix_security_audit_logs_action", "action"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    target_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    metadata_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    ip_prefix: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
 
 
