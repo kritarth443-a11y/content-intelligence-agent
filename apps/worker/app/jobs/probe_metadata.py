@@ -22,6 +22,8 @@ from app.media import (
     MediaValidationPolicy,
     resolve_confined_storage_path,
 )
+from app.security.tenant_guard import verify_video_workspace_ownership
+from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,7 @@ class ProbeMetadataPayload(BaseModel):
     video_id: uuid.UUID
     project_id: uuid.UUID
     storage_key: str = Field(min_length=1, max_length=512)
+    workspace_id: uuid.UUID | None = None
 
 
 def should_skip_terminal_job(current_status: str | None) -> bool:
@@ -176,6 +179,16 @@ async def probe_video_metadata(ctx: dict[str, Any], raw_payload: dict[str, Any])
 
             if should_skip_terminal_job(str(row[0])):
                 return {"status": str(row[0]), "job_id": str(payload.job_id), "skipped": True}
+
+            verified_wid = await verify_video_workspace_ownership(
+                session,
+                video_id=payload.video_id,
+                project_id=payload.project_id,
+                expected_workspace_id=payload.workspace_id,
+            )
+            assert_storage_key_belongs_to_workspace(
+                payload.storage_key, verified_wid, allow_legacy_prefixes=True
+            )
 
             await session.execute(
                 text(

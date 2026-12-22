@@ -16,6 +16,7 @@ from app.api.v1.schemas import (
 )
 from app.core.exceptions import NotFoundError
 from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
+from app.domain.tenant import TenantContext
 from app.domain.validation import is_retryable_job_error
 from app.infrastructure.db.models import JobEvent, ProcessingJob, Project, Video, VideoAsset
 from app.infrastructure.storage.base import StorageBackend
@@ -25,12 +26,18 @@ from app.services.project_service import ProjectService
 class VideoService:
     """Queries videos, extracted technical metadata, assets, and job histories."""
 
-    def __init__(self, session: AsyncSession, storage: StorageBackend) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        storage: StorageBackend,
+        tenant: TenantContext | None = None,
+    ) -> None:
         self._session = session
         self._storage = storage
+        self._tenant = tenant
 
     async def list_project_videos(self, project_id: uuid.UUID) -> VideoListResponse:
-        project_service = ProjectService(self._session, self._storage)
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
         await project_service.get_project(project_id)
 
         stmt = select(Video).where(Video.project_id == project_id).order_by(Video.created_at.desc())
@@ -55,12 +62,12 @@ class VideoService:
         )
 
     async def _require_owned_video(self, video_id: uuid.UUID) -> Video:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         stmt = (
             select(Video)
             .join(Project, Video.project_id == Project.id)
-            .where(Video.id == video_id, Project.workspace_id == workspace.id)
+            .where(Video.id == video_id, Project.workspace_id == workspace_id)
         )
         video = (await self._session.execute(stmt)).scalar_one_or_none()
         if video is None:
@@ -68,12 +75,12 @@ class VideoService:
         return video
 
     async def get_job(self, job_id: uuid.UUID) -> ProcessingJobResponse:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         stmt = (
             select(ProcessingJob)
             .join(Project, ProcessingJob.project_id == Project.id)
-            .where(ProcessingJob.id == job_id, Project.workspace_id == workspace.id)
+            .where(ProcessingJob.id == job_id, Project.workspace_id == workspace_id)
         )
         job = (await self._session.execute(stmt)).scalar_one_or_none()
         if job is None:

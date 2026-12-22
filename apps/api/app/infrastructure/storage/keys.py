@@ -52,16 +52,38 @@ def validate_storage_key(
     return posix.as_posix()
 
 
-def generate_video_storage_key(project_id: uuid.UUID, video_id: uuid.UUID, extension: str) -> str:
+def generate_video_storage_key(
+    project_id: uuid.UUID,
+    video_id: uuid.UUID,
+    extension: str,
+    *,
+    workspace_id: uuid.UUID | None = None,
+) -> str:
     ext = normalize_video_extension(extension)
+    if workspace_id is not None:
+        return validate_storage_key(
+            f"workspaces/{workspace_id}/videos/{project_id}/{video_id}/source{ext}",
+            allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
+        )
     return validate_storage_key(
         f"videos/{project_id}/{video_id}/source{ext}",
         allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
     )
 
 
-def generate_staging_storage_key(project_id: uuid.UUID, upload_id: uuid.UUID, extension: str) -> str:
+def generate_staging_storage_key(
+    project_id: uuid.UUID,
+    upload_id: uuid.UUID,
+    extension: str,
+    *,
+    workspace_id: uuid.UUID | None = None,
+) -> str:
     ext = normalize_video_extension(extension)
+    if workspace_id is not None:
+        return validate_storage_key(
+            f"workspaces/{workspace_id}/staging/{project_id}/{upload_id}/upload{ext}",
+            allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
+        )
     return validate_storage_key(
         f"staging/{project_id}/{upload_id}/upload{ext}",
         allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
@@ -80,7 +102,7 @@ def generate_brand_asset_storage_key(
             f"Unsupported brand asset extension {extension!r}. Allowed: {sorted(allowed)}"
         )
     return validate_storage_key(
-        f"brand-assets/{workspace_id}/{asset_id}/asset{ext}",
+        f"workspaces/{workspace_id}/brand-assets/{asset_id}/asset{ext}",
         allowed_extensions=allowed,
     )
 
@@ -89,7 +111,7 @@ def generate_subtitle_storage_key(
     workspace_id: uuid.UUID, clip_id: uuid.UUID, track_id: uuid.UUID
 ) -> str:
     return validate_storage_key(
-        f"subtitles/{workspace_id}/{clip_id}/{track_id}.srt",
+        f"workspaces/{workspace_id}/subtitles/{clip_id}/{track_id}.srt",
         allowed_extensions=ALLOWED_STORAGE_EXTENSIONS,
     )
 
@@ -99,13 +121,13 @@ def generate_export_video_storage_key(
 ) -> str:
     ext = normalize_video_extension(extension)
     return validate_storage_key(
-        f"exports/{workspace_id}/{export_job_id}/export{ext}",
+        f"workspaces/{workspace_id}/exports/{export_job_id}/export{ext}",
         allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
     )
 
 
 def generate_export_srt_storage_key(workspace_id: uuid.UUID, export_job_id: uuid.UUID) -> str:
     return validate_storage_key(
-        f"exports/{workspace_id}/{export_job_id}/subtitles.srt",
+        f"workspaces/{workspace_id}/exports/{export_job_id}/subtitles.srt",
         allowed_extensions=ALLOWED_STORAGE_EXTENSIONS,
     )

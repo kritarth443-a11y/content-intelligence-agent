@@ -28,6 +28,8 @@ from app.transcription import (
     TranscriptionResult,
     create_transcription_backend,
 )
+from app.security.tenant_guard import verify_video_workspace_ownership
+from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ class TranscribeAudioPayload(BaseModel):
     audio_storage_key: str = Field(min_length=1, max_length=512)
     language_hint: str | None = Field(default=None, max_length=16)
     vad_filter: bool = True
+    workspace_id: uuid.UUID | None = None
 
 
 def _sanitize_error_detail(message: str) -> str:
@@ -316,6 +319,16 @@ async def transcribe_video_audio(ctx: dict[str, Any], raw_payload: dict[str, Any
             current_job_status = str(job_row[0])
             if current_job_status in {"completed", "cancelled"}:
                 return {"status": current_job_status, "job_id": str(payload.job_id), "skipped": True}
+
+            verified_wid = await verify_video_workspace_ownership(
+                session,
+                video_id=payload.video_id,
+                project_id=payload.project_id,
+                expected_workspace_id=payload.workspace_id,
+            )
+            assert_storage_key_belongs_to_workspace(
+                payload.audio_storage_key, verified_wid, allow_legacy_prefixes=True
+            )
 
             asset_row = (
                 await session.execute(

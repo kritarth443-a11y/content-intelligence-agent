@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.config import get_worker_config
 from app.jobs.analyze_content import analyze_video_content
+from app.jobs.cleanup_workspace_storage import cleanup_deleted_workspace_storage
 from app.jobs.discover_clips import discover_video_clips
 from app.jobs.generate_publishing import generate_clip_publishing
 from app.jobs.health_ping import ping_job
@@ -101,6 +102,7 @@ class WorkerSettings:
         discover_video_clips,
         generate_clip_publishing,
         render_video_export,
+        cleanup_deleted_workspace_storage,
     ]
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries

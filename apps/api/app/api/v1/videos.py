@@ -5,7 +5,10 @@ import uuid
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import get_video_service
+from app.api.deps_auth import require_permission
 from app.api.v1.schemas import VideoAssetsSummaryResponse, VideoListResponse, VideoResponse
+from app.domain.tenant import TenantContext
+from app.security.rbac import Permission
 from app.services.video_service import VideoService
 
 router = APIRouter(tags=["videos"])
@@ -18,6 +21,7 @@ router = APIRouter(tags=["videos"])
 )
 async def list_project_videos(
     project_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.MEDIA_READ)),
     service: VideoService = Depends(get_video_service),
 ) -> VideoListResponse:
     return await service.list_project_videos(project_id)
@@ -26,6 +30,7 @@ async def list_project_videos(
 @router.get("/videos/{video_id}", response_model=VideoResponse, status_code=status.HTTP_200_OK)
 async def get_video(
     video_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.MEDIA_READ)),
     service: VideoService = Depends(get_video_service),
 ) -> VideoResponse:
     return await service.get_video(video_id)
@@ -38,6 +43,7 @@ async def get_video(
 )
 async def get_video_assets(
     video_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.MEDIA_READ)),
     service: VideoService = Depends(get_video_service),
 ) -> VideoAssetsSummaryResponse:
     return await service.get_video_assets(video_id)

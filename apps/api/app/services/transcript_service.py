@@ -22,6 +22,7 @@ from app.domain.ingestion import (
     VideoStatus,
 )
 from app.domain.jobs import JobDispatcher, TranscribeAudioJobPayload
+from app.domain.tenant import TenantContext
 from app.domain.transcript_export import (
     ExportableSegment,
     escape_like_pattern,
@@ -58,11 +59,13 @@ class TranscriptService:
         storage: StorageBackend,
         dispatcher: JobDispatcher,
         settings: Settings,
+        tenant: TenantContext | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
+        self._tenant = tenant
 
     async def trigger_transcription(
         self,
@@ -180,6 +183,7 @@ class TranscriptService:
                 audio_storage_key=audio_asset.storage_key,
                 language_hint=payload.language_hint.strip() if payload.language_hint else None,
                 vad_filter=payload.vad_filter,
+                workspace_id=self._tenant.workspace_id if self._tenant is not None else None,
             )
         )
         job.arq_job_id = dispatched.job_id
@@ -352,12 +356,12 @@ class TranscriptService:
         return content, "application/json; charset=utf-8", filename
 
     async def _require_owned_video(self, video_id: uuid.UUID) -> Video:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         stmt = (
             select(Video)
             .join(Project, Video.project_id == Project.id)
-            .where(Video.id == video_id, Project.workspace_id == workspace.id)
+            .where(Video.id == video_id, Project.workspace_id == workspace_id)
         )
         video = (await self._session.execute(stmt)).scalar_one_or_none()
         if video is None:

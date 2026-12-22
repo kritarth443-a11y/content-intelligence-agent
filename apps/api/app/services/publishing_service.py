@@ -44,6 +44,7 @@ from app.domain.ingestion import (
 )
 from app.domain.jobs import GeneratePublishingJobPayload, JobDispatcher
 from app.domain.publishing_rules import validate_and_recompute_publishing_draft
+from app.domain.tenant import TenantContext
 from app.infrastructure.db.models import (
     ClipCandidate,
     ContentAnalysis,
@@ -89,11 +90,13 @@ class PublishingService:
         storage: StorageBackend,
         dispatcher: JobDispatcher,
         settings: Settings,
+        tenant: TenantContext | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
+        self._tenant = tenant
 
     async def trigger_generate_publishing(
         self,
@@ -101,6 +104,10 @@ class PublishingService:
         payload: GeneratePublishingRequest,
     ) -> PublishingPackageTriggerResponse:
         clip, video, _, workspace_id = await self._require_owned_clip(clip_id)
+        if self._tenant is not None:
+            from app.services.quotas import QuotaService
+
+            await QuotaService(self._session).check_llm_budget(workspace_id)
         if clip.review_status != ClipReviewStatus.APPROVED.value:
             raise ConflictError(
                 code="clip_not_approved",
@@ -775,12 +782,14 @@ class PublishingService:
         )
 
     async def _require_owned_project(self, project_id: uuid.UUID) -> Project:
-        _, workspace = await ProjectService(self._session, self._storage).get_or_create_dev_context()
+        _, workspace_id = await ProjectService(
+            self._session, self._storage, tenant=self._tenant
+        ).resolve_workspace_ids()
         proj = (
             await self._session.execute(
                 select(Project).where(
                     Project.id == project_id,
-                    Project.workspace_id == workspace.id,
+                    Project.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()
@@ -794,12 +803,14 @@ class PublishingService:
     async def _require_owned_clip(
         self, clip_id: uuid.UUID
     ) -> tuple[ClipCandidate, Video, Project, uuid.UUID]:
-        _, workspace = await ProjectService(self._session, self._storage).get_or_create_dev_context()
+        _, workspace_id = await ProjectService(
+            self._session, self._storage, tenant=self._tenant
+        ).resolve_workspace_ids()
         clip = (
             await self._session.execute(
                 select(ClipCandidate).where(
                     ClipCandidate.id == clip_id,
-                    ClipCandidate.workspace_id == workspace.id,
+                    ClipCandidate.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()
@@ -819,7 +830,7 @@ class PublishingService:
                 code="clip_parent_not_found",
                 message="Parent video or project for clip candidate was not found.",
             )
-        return clip, video, project, workspace.id
+        return clip, video, project, workspace_id
 
     async def _require_completed_transcript(self, video_id: uuid.UUID) -> Transcript:
         tr = (

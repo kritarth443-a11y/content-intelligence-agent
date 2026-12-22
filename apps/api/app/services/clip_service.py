@@ -41,6 +41,7 @@ from app.domain.ingestion import (
     TranscriptStatus,
 )
 from app.domain.jobs import DiscoverClipsJobPayload, JobDispatcher
+from app.domain.tenant import TenantContext
 from app.infrastructure.db.models import (
     ClipCandidate,
     ClipRun,
@@ -91,11 +92,13 @@ class ClipService:
         storage: StorageBackend,
         dispatcher: JobDispatcher,
         settings: Settings,
+        tenant: TenantContext | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
+        self._tenant = tenant
 
     async def trigger_clip_discovery(
         self,
@@ -103,6 +106,10 @@ class ClipService:
         payload: DiscoverClipsRequest,
     ) -> ClipRunTriggerResponse:
         video, workspace_id = await self._require_owned_video(video_id)
+        if self._tenant is not None:
+            from app.services.quotas import QuotaService
+
+            await QuotaService(self._session).check_llm_budget(workspace_id)
 
         transcript_stmt = (
             select(Transcript)
@@ -536,11 +543,13 @@ class ClipService:
         return self._to_candidate_response(candidate)
 
     async def _require_owned_video(self, video_id: uuid.UUID) -> tuple[Video, uuid.UUID]:
-        _, workspace = await ProjectService(self._session).get_default_dev_context()
+        _, workspace_id = await ProjectService(
+            self._session, self._storage, tenant=self._tenant
+        ).resolve_workspace_ids()
         stmt = (
             select(Video)
             .join(Project, Project.id == Video.project_id)
-            .where(Video.id == video_id, Project.workspace_id == workspace.id)
+            .where(Video.id == video_id, Project.workspace_id == workspace_id)
         )
         video = (await self._session.execute(stmt)).scalar_one_or_none()
         if video is None:
@@ -548,7 +557,7 @@ class ClipService:
                 code="video_not_found",
                 message=f"Video '{video_id}' was not found.",
             )
-        return video, workspace.id
+        return video, workspace_id
 
     async def _get_latest_run_or_none(self, video_id: uuid.UUID) -> ClipRun | None:
         stmt = (

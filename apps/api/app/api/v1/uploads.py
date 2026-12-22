@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, Request, status
 
 from app.api.deps import get_upload_service
+from app.api.deps_auth import require_permission
 from app.api.v1.schemas import (
     UploadCompleteResponse,
     UploadInitiateRequest,
@@ -12,6 +13,8 @@ from app.api.v1.schemas import (
     UploadStreamResponse,
 )
 from app.domain.ingestion import VideoStatus
+from app.domain.tenant import TenantContext
+from app.security.rbac import Permission
 from app.services.upload_service import UploadService
 
 router = APIRouter(tags=["uploads"])
@@ -25,6 +28,7 @@ router = APIRouter(tags=["uploads"])
 async def initiate_upload(
     project_id: uuid.UUID,
     payload: UploadInitiateRequest,
+    _tenant: TenantContext = Depends(require_permission(Permission.UPLOAD_WRITE)),
     service: UploadService = Depends(get_upload_service),
 ) -> UploadInitiateResponse:
     return await service.initiate_upload(project_id, payload)
@@ -38,6 +42,7 @@ async def initiate_upload(
 async def stream_upload(
     upload_id: uuid.UUID,
     request: Request,
+    _tenant: TenantContext = Depends(require_permission(Permission.UPLOAD_WRITE)),
     service: UploadService = Depends(get_upload_service),
 ) -> UploadStreamResponse:
     return await service.stream_upload(upload_id, request.stream())
@@ -50,6 +55,7 @@ async def stream_upload(
 )
 async def complete_upload(
     upload_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.UPLOAD_WRITE)),
     service: UploadService = Depends(get_upload_service),
 ) -> UploadCompleteResponse:
     return await service.complete_upload(upload_id)
@@ -61,6 +67,7 @@ async def complete_upload(
 )
 async def cancel_upload(
     upload_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.UPLOAD_WRITE)),
     service: UploadService = Depends(get_upload_service),
 ) -> dict[str, str]:
     cancelled_status: VideoStatus = await service.cancel_upload(upload_id)

@@ -185,7 +185,9 @@ class Phase9ApiRulesAndBoundariesTests(unittest.IsolatedAsyncioTestCase):
 class Phase9HttpRangeDownloadTests(unittest.TestCase):
     def test_download_endpoint_supports_full_partial_and_416_ranges(self) -> None:
         from app.api.deps import get_export_service
+        from app.api.deps_auth import get_current_tenant
         from app.api.v1.exports import router as exports_router
+        from app.domain.tenant import TenantContext
         from app.services.export_service import DownloadStreamDescriptor
 
         app = FastAPI()
@@ -216,6 +218,11 @@ class Phase9HttpRangeDownloadTests(unittest.TestCase):
                     yield data
 
         app.dependency_overrides[get_export_service] = lambda: _FakeDownloadService()
+        app.dependency_overrides[get_current_tenant] = lambda: TenantContext(
+            user_id=uuid.uuid4(),
+            workspace_id=uuid.uuid4(),
+            role="owner",
+        )
         client = TestClient(app)
 
         full_res = client.get(f"/api/v1/exports/{export_id}/download")

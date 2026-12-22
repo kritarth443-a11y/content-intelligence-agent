@@ -6,12 +6,21 @@ from typing import cast
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps_auth import (
+    get_billing_provider,
+    get_current_tenant,
+    get_email_provider,
+)
 from app.core.config import Settings, get_settings
 from app.domain.jobs import JobDispatcher
+from app.domain.tenant import TenantContext
 from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.queue.arq_client import ArqJobDispatcher, RedisQueueManager
 from app.infrastructure.storage.base import StorageBackend
+from app.services.auth_service import AuthService
+from app.services.billing import BillingProvider
 from app.services.clip_service import ClipService
+from app.services.email import EmailProvider
 from app.services.export_service import ExportService
 from app.services.health_service import HealthService
 from app.services.intelligence_service import IntelligenceService
@@ -59,11 +68,28 @@ def get_storage_backend(request: Request) -> StorageBackend:
     return cast(StorageBackend, request.app.state.storage_backend)
 
 
+def get_auth_service(
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+    email_provider: EmailProvider = Depends(get_email_provider),
+    billing_provider: BillingProvider = Depends(get_billing_provider),
+    dispatcher: JobDispatcher = Depends(get_job_dispatcher),
+) -> AuthService:
+    return AuthService(
+        session=session,
+        settings=settings,
+        email_provider=email_provider,
+        billing_provider=billing_provider,
+        dispatcher=dispatcher,
+    )
+
+
 def get_project_service(
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage_backend),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> ProjectService:
-    return ProjectService(session=session, storage=storage)
+    return ProjectService(session=session, storage=storage, tenant=tenant)
 
 
 def get_upload_service(
@@ -71,20 +97,23 @@ def get_upload_service(
     storage: StorageBackend = Depends(get_storage_backend),
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> UploadService:
     return UploadService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,
         settings=settings,
+        tenant=tenant,
     )
 
 
 def get_video_service(
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage_backend),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> VideoService:
-    return VideoService(session=session, storage=storage)
+    return VideoService(session=session, storage=storage, tenant=tenant)
 
 
 def get_transcript_service(
@@ -92,12 +121,14 @@ def get_transcript_service(
     storage: StorageBackend = Depends(get_storage_backend),
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> TranscriptService:
     return TranscriptService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,
         settings=settings,
+        tenant=tenant,
     )
 
 
@@ -106,12 +137,14 @@ def get_intelligence_service(
     storage: StorageBackend = Depends(get_storage_backend),
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> IntelligenceService:
     return IntelligenceService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,
         settings=settings,
+        tenant=tenant,
     )
 
 
@@ -120,12 +153,14 @@ def get_clip_service(
     storage: StorageBackend = Depends(get_storage_backend),
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> ClipService:
     return ClipService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,
         settings=settings,
+        tenant=tenant,
     )
 
 
@@ -134,12 +169,14 @@ def get_publishing_service(
     storage: StorageBackend = Depends(get_storage_backend),
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> PublishingService:
     return PublishingService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,
         settings=settings,
+        tenant=tenant,
     )
 
 
@@ -148,10 +185,12 @@ def get_export_service(
     storage: StorageBackend = Depends(get_storage_backend),
     dispatcher: JobDispatcher = Depends(get_job_dispatcher),
     settings: Settings = Depends(get_app_settings),
+    tenant: TenantContext = Depends(get_current_tenant),
 ) -> ExportService:
     return ExportService(
         session=session,
         storage=storage,
         dispatcher=dispatcher,
         settings=settings,
+        tenant=tenant,
     )

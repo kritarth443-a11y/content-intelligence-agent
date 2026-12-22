@@ -34,6 +34,7 @@ from app.publishing.schemas import (
     PublishingVideoPurpose,
     SectionKey,
 )
+from app.security.tenant_guard import verify_video_workspace_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +258,13 @@ async def generate_clip_publishing(
 
             if str(job_row[0]) in {"completed", "cancelled"}:
                 return {"status": str(job_row[0]), "job_id": str(payload.job_id), "skipped": True}
+
+            await verify_video_workspace_ownership(
+                session,
+                video_id=payload.video_id,
+                project_id=payload.project_id,
+                expected_workspace_id=payload.workspace_id,
+            )
 
             clip_row = (
                 await session.execute(

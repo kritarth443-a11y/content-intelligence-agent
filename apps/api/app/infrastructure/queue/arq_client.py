@@ -14,6 +14,7 @@ from app.core.exceptions import ServiceUnavailableError
 from app.domain.health import DependencyCheck, DependencyState
 from app.domain.jobs import (
     AnalyzeContentJobPayload,
+    CleanupWorkspaceStorageJobPayload,
     DiscoverClipsJobPayload,
     DispatchedJob,
     GeneratePublishingJobPayload,
@@ -203,6 +204,24 @@ class ArqJobDispatcher(JobDispatcher):
         return DispatchedJob(
             job_id=resolved_id,
             job_name="render_video_export",
+            state=JobState.PENDING,
+            enqueued_at=datetime.now(timezone.utc),
+        )
+
+    async def enqueue_cleanup_workspace_storage(
+        self, payload: CleanupWorkspaceStorageJobPayload
+    ) -> DispatchedJob:
+        pool = await self._queue_manager.get_pool()
+        job_id = str(uuid.uuid4())
+        job = await pool.enqueue_job(
+            "cleanup_deleted_workspace_storage",
+            payload.model_dump(mode="json"),
+            _job_id=job_id,
+        )
+        resolved_id = job.job_id if job is not None else job_id
+        return DispatchedJob(
+            job_id=resolved_id,
+            job_name="cleanup_deleted_workspace_storage",
             state=JobState.PENDING,
             enqueued_at=datetime.now(timezone.utc),
         )

@@ -332,8 +332,9 @@ class QuotaService:
         row = (
             await self._session.execute(
                 text(
-                    "SELECT COALESCE(SUM(file_size_bytes), 0) FROM videos "
-                    "WHERE workspace_id = :wid"
+                    "SELECT COALESCE(SUM(v.file_size_bytes), 0) "
+                    "FROM videos v JOIN projects p ON v.project_id = p.id "
+                    "WHERE p.workspace_id = :wid"
                 ),
                 {"wid": workspace_id},
             )

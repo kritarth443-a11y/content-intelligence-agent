@@ -28,6 +28,7 @@ from app.editing.schemas import (
 )
 from app.editing.subtitles import SourceTranscriptCueInput, rebase_segments_to_cues
 from app.media.errors import MediaErrorCode, MediaProcessingError
+from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -241,7 +242,10 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
             vid_row = (
                 await session.execute(
                     text(
-                        "SELECT storage_key, metadata_json, workspace_id FROM videos WHERE id = :video_id"
+                        "SELECT v.storage_key, NULL::jsonb, p.workspace_id, "
+                        "v.duration_ms, v.has_audio, v.audio_codec "
+                        "FROM videos v JOIN projects p ON v.project_id = p.id "
+                        "WHERE v.id = :video_id"
                     ),
                     {"video_id": payload.video_id},
                 )
@@ -256,8 +260,10 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                 )
 
             source_storage_key = str(vid_row[0])
-            meta_json = _coerce_json(vid_row[1], {})
-            source_has_audio = bool(meta_json.get("has_audio", True))
+            assert_storage_key_belongs_to_workspace(
+                source_storage_key, payload.workspace_id, allow_legacy_prefixes=True
+            )
+            source_has_audio = bool(vid_row[4]) if vid_row[4] is not None else True
 
             template_snap = _coerce_json(exp_row[12], {})
             template_cfg = EffectiveTemplateConfig.model_validate(
@@ -381,10 +387,12 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
             qual_preset: QualityPreset = str(exp_row[8])  # type: ignore[assignment]
 
             output_key = (
-                f"exports/{payload.project_id}/{payload.clip_id}/{payload.export_job_id}.{out_fmt}"
+                f"workspaces/{payload.workspace_id}/exports/{payload.project_id}/"
+                f"{payload.clip_id}/{payload.export_job_id}.{out_fmt}"
             )
             srt_key = (
-                f"exports/{payload.project_id}/{payload.clip_id}/{payload.export_job_id}.srt"
+                f"workspaces/{payload.workspace_id}/exports/{payload.project_id}/"
+                f"{payload.clip_id}/{payload.export_job_id}.srt"
                 if bool(exp_row[10])
                 else None
             )

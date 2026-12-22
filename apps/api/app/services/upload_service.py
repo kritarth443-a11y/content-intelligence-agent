@@ -26,6 +26,7 @@ from app.core.exceptions import (
 )
 from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
 from app.domain.jobs import JobDispatcher, ProbeMetadataJobPayload
+from app.domain.tenant import TenantContext
 from app.domain.validation import (
     UploadValidationError,
     is_retryable_job_error,
@@ -39,7 +40,9 @@ from app.infrastructure.storage.keys import (
     generate_staging_storage_key,
     generate_video_storage_key,
 )
+from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
 from app.services.project_service import ProjectService
+from app.services.quotas import QuotaService
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +56,13 @@ class UploadService:
         storage: StorageBackend,
         dispatcher: JobDispatcher,
         settings: Settings,
+        tenant: TenantContext | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
+        self._tenant = tenant
 
     async def initiate_upload(
         self,
@@ -65,6 +70,12 @@ class UploadService:
         payload: UploadInitiateRequest,
     ) -> UploadInitiateResponse:
         project = await self._require_owned_project(project_id)
+        if self._tenant is not None:
+            quotas = QuotaService(self._session)
+            await quotas.check_storage_capacity(
+                project.workspace_id, payload.file_size_bytes or 0
+            )
+            await quotas.reserve_monthly_video(project.workspace_id)
 
         try:
             ext, mime = validate_declared_upload(
@@ -74,10 +85,14 @@ class UploadService:
                 max_upload_bytes=self._settings.max_upload_bytes,
             )
         except UploadValidationError as exc:
+            if self._tenant is not None:
+                await QuotaService(self._session).release_monthly_video(project.workspace_id)
             raise AppError(code=exc.code, message=exc.message, status_code=exc.status_code) from exc
 
         video_id = uuid.uuid4()
-        staging_key = generate_staging_storage_key(project.id, video_id, ext)
+        staging_key = generate_staging_storage_key(
+            project.id, video_id, ext, workspace_id=project.workspace_id
+        )
         video = Video(
             id=video_id,
             project_id=project.id,
@@ -209,7 +224,14 @@ class UploadService:
             )
 
         staging_key = video.storage_key
-        final_key = generate_video_storage_key(video.project_id, video.id, video.extension)
+        ws_id = self._tenant.workspace_id if self._tenant is not None else None
+        if ws_id is not None:
+            assert_storage_key_belongs_to_workspace(
+                staging_key, ws_id, allow_legacy_prefixes=True
+            )
+        final_key = generate_video_storage_key(
+            video.project_id, video.id, video.extension, workspace_id=ws_id
+        )
         meta = await self._storage.put_stream(
             final_key,
             self._storage.open_read(staging_key, chunk_size=self._settings.upload_chunk_size_bytes),
@@ -259,6 +281,7 @@ class UploadService:
                 video_id=video.id,
                 project_id=video.project_id,
                 storage_key=final_key,
+                workspace_id=self._tenant.workspace_id if self._tenant is not None else None,
             )
         )
         job.arq_job_id = dispatched.job_id
@@ -403,21 +426,21 @@ class UploadService:
         )
 
     async def _require_owned_project(self, project_id: uuid.UUID) -> Project:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
-        stmt = select(Project).where(Project.id == project_id, Project.workspace_id == workspace.id)
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
+        stmt = select(Project).where(Project.id == project_id, Project.workspace_id == workspace_id)
         project = (await self._session.execute(stmt)).scalar_one_or_none()
         if project is None:
             raise NotFoundError(code="project_not_found", message="Project not found.")
         return project
 
     async def _require_owned_video(self, video_id: uuid.UUID) -> Video:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         stmt = (
             select(Video)
             .join(Project, Video.project_id == Project.id)
-            .where(Video.id == video_id, Project.workspace_id == workspace.id)
+            .where(Video.id == video_id, Project.workspace_id == workspace_id)
         )
         video = (await self._session.execute(stmt)).scalar_one_or_none()
         if video is None:
@@ -425,12 +448,12 @@ class UploadService:
         return video
 
     async def _require_owned_job(self, job_id: uuid.UUID) -> ProcessingJob:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         stmt = (
             select(ProcessingJob)
             .join(Project, ProcessingJob.project_id == Project.id)
-            .where(ProcessingJob.id == job_id, Project.workspace_id == workspace.id)
+            .where(ProcessingJob.id == job_id, Project.workspace_id == workspace_id)
         )
         job = (await self._session.execute(stmt)).scalar_one_or_none()
         if job is None:

@@ -56,6 +56,31 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
+    # Phase 10: Authentication, Cookies, Email, Quotas & Billing Seam
+    auth_mode: Literal["strict", "dev_bypass"] = Field(default="strict")
+    allow_dev_auth_bypass: bool = Field(default=False)
+    session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300, le=30 * 24 * 3600)
+    cookie_secure: bool | None = Field(default=None)
+    app_base_url: str = Field(default="http://localhost:3000", min_length=1)
+
+    email_provider: Literal["console", "memory", "smtp"] = Field(default="console")
+    debug_local_outbox: bool = Field(default=False)
+    smtp_host: str | None = Field(default=None)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None)
+    smtp_password: str | None = Field(default=None)
+    smtp_from_address: str = Field(default="no-reply@contentintelligence.local")
+    smtp_use_tls: bool = Field(default=True)
+
+    billing_provider: Literal["none", "stripe", "razorpay"] = Field(default="none")
+    billing_webhook_secret: str | None = Field(default=None)
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.env == "production"
+
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
@@ -85,6 +110,25 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Default placeholder DATABASE_URL credentials are forbidden in ENV=production."
                 )
+            if self.auth_mode == "dev_bypass" or self.allow_dev_auth_bypass:
+                raise ValueError(
+                    "AUTH_MODE=dev_bypass and ALLOW_DEV_AUTH_BYPASS=true are strictly forbidden in ENV=production."
+                )
+            if self.debug_local_outbox:
+                raise ValueError(
+                    "DEBUG_LOCAL_OUTBOX=true is strictly forbidden in ENV=production."
+                )
+            if "*" in self.cors_origins:
+                raise ValueError(
+                    "Wildcard '*' CORS_ORIGINS is forbidden in ENV=production with credentials."
+                )
+
+        if self.auth_mode == "dev_bypass" and (
+            self.env != "development" or not self.allow_dev_auth_bypass
+        ):
+            raise ValueError(
+                "AUTH_MODE=dev_bypass requires ENV=development and explicit ALLOW_DEV_AUTH_BYPASS=true."
+            )
 
         if self.env != "test" and uses_mock and not self.allow_mock_providers:
             raise ValueError(

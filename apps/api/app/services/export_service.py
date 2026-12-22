@@ -56,6 +56,7 @@ from app.domain.ingestion import (
     PipelineJobStatus,
 )
 from app.domain.jobs import JobDispatcher, RenderExportJobPayload
+from app.domain.tenant import TenantContext
 from app.domain.validation import UploadValidationError
 from app.infrastructure.db.models import (
     BrandAsset,
@@ -75,7 +76,9 @@ from app.infrastructure.storage.keys import (
     generate_brand_asset_storage_key,
     generate_subtitle_storage_key,
 )
+from app.security.tenant_storage import assert_storage_key_belongs_to_workspace
 from app.services.project_service import ProjectService
+from app.services.quotas import QuotaService
 
 _ACTIVE_EXPORT_STATUSES: frozenset[str] = frozenset(
     {
@@ -111,24 +114,30 @@ class ExportService:
         storage: StorageBackend,
         dispatcher: JobDispatcher,
         settings: Settings,
+        tenant: TenantContext | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
-        self._projects = ProjectService(session=session, storage=storage)
+        self._tenant = tenant
+        self._projects = ProjectService(session=session, storage=storage, tenant=tenant)
+
+    async def _workspace_id(self) -> uuid.UUID:
+        _, workspace_id = await self._projects.resolve_workspace_ids()
+        return workspace_id
 
     # ------------------------------------------------------------------
     # Workspace & Record Lookup Helpers
     # ------------------------------------------------------------------
 
     async def _require_clip(self, clip_id: uuid.UUID) -> tuple[ClipCandidate, Video, uuid.UUID]:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         clip = (
             await self._session.execute(
                 select(ClipCandidate).where(
                     ClipCandidate.id == clip_id,
-                    ClipCandidate.workspace_id == workspace.id,
+                    ClipCandidate.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()
@@ -139,9 +148,11 @@ class ExportService:
             )
         video = (
             await self._session.execute(
-                select(Video).where(
+                select(Video)
+                .join(Project, Video.project_id == Project.id)
+                .where(
                     Video.id == clip.video_id,
-                    Video.workspace_id == workspace.id,
+                    Project.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()
@@ -150,15 +161,15 @@ class ExportService:
                 code="video_not_found",
                 message=f"Source video {clip.video_id} was not found.",
             )
-        return clip, video, workspace.id
+        return clip, video, workspace_id
 
     async def _require_project(self, project_id: uuid.UUID) -> tuple[Project, uuid.UUID]:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         project = (
             await self._session.execute(
                 select(Project).where(
                     Project.id == project_id,
-                    Project.workspace_id == workspace.id,
+                    Project.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()
@@ -167,7 +178,7 @@ class ExportService:
                 code="project_not_found",
                 message=f"Project {project_id} was not found.",
             )
-        return project, workspace.id
+        return project, workspace_id
 
     async def _require_brand_asset(
         self,
@@ -246,7 +257,7 @@ class ExportService:
         project_id: uuid.UUID | None,
         upload_file: UploadFile,
     ) -> BrandAssetResponse:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         if project_id is not None:
             await self._require_project(project_id)
 
@@ -296,7 +307,7 @@ class ExportService:
                 ) from exc
 
             asset_id = uuid.uuid4()
-            storage_key = generate_brand_asset_storage_key(workspace.id, asset_id, ext)
+            storage_key = generate_brand_asset_storage_key(workspace_id, asset_id, ext)
             spooled.seek(0)
 
             async def _spooled_chunks() -> AsyncIterator[bytes]:
@@ -314,7 +325,7 @@ class ExportService:
 
         row = BrandAsset(
             id=asset_id,
-            workspace_id=workspace.id,
+            workspace_id=workspace_id,
             project_id=project_id,
             asset_type=asset_type.value,
             name=cleaned_name[:160],
@@ -334,8 +345,8 @@ class ExportService:
         asset_type: BrandAssetType | None = None,
         project_id: uuid.UUID | None = None,
     ) -> BrandAssetListResponse:
-        _, workspace = await self._projects.get_or_create_dev_context()
-        stmt = select(BrandAsset).where(BrandAsset.workspace_id == workspace.id)
+        workspace_id = await self._workspace_id()
+        stmt = select(BrandAsset).where(BrandAsset.workspace_id == workspace_id)
         if asset_type is not None:
             stmt = stmt.where(BrandAsset.asset_type == asset_type.value)
         if project_id is not None:
@@ -346,12 +357,12 @@ class ExportService:
         return BrandAssetListResponse(total=len(items), items=items)
 
     async def delete_brand_asset(self, asset_id: uuid.UUID) -> None:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         asset = (
             await self._session.execute(
                 select(BrandAsset).where(
                     BrandAsset.id == asset_id,
-                    BrandAsset.workspace_id == workspace.id,
+                    BrandAsset.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()
@@ -364,7 +375,7 @@ class ExportService:
         active_jobs = (
             await self._session.execute(
                 select(ExportJob).where(
-                    ExportJob.workspace_id == workspace.id,
+                    ExportJob.workspace_id == workspace_id,
                     ExportJob.status.in_(tuple(_ACTIVE_EXPORT_STATUSES)),
                 )
             )
@@ -384,7 +395,7 @@ class ExportService:
 
         templates = (
             await self._session.execute(
-                select(ExportTemplate).where(ExportTemplate.workspace_id == workspace.id)
+                select(ExportTemplate).where(ExportTemplate.workspace_id == workspace_id)
             )
         ).scalars().all()
         for tpl in templates:
@@ -404,14 +415,14 @@ class ExportService:
     # ------------------------------------------------------------------
 
     async def list_templates(self) -> ExportTemplateListResponse:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         system_rows = await self._ensure_system_templates()
         await self._session.commit()
         custom_rows = (
             await self._session.execute(
                 select(ExportTemplate)
                 .where(
-                    ExportTemplate.workspace_id == workspace.id,
+                    ExportTemplate.workspace_id == workspace_id,
                     ExportTemplate.is_system.is_(False),
                 )
                 .order_by(ExportTemplate.created_at.desc())
@@ -422,19 +433,19 @@ class ExportService:
         return ExportTemplateListResponse(total=len(items), items=items)
 
     async def create_template(self, req: ExportTemplateCreateRequest) -> ExportTemplateResponse:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         await self._require_brand_asset(
-            req.logo_asset_id, workspace_id=workspace.id, expected_type=BrandAssetType.LOGO
+            req.logo_asset_id, workspace_id=workspace_id, expected_type=BrandAssetType.LOGO
         )
         await self._require_brand_asset(
-            req.intro_asset_id, workspace_id=workspace.id, expected_type=BrandAssetType.INTRO
+            req.intro_asset_id, workspace_id=workspace_id, expected_type=BrandAssetType.INTRO
         )
         await self._require_brand_asset(
-            req.outro_asset_id, workspace_id=workspace.id, expected_type=BrandAssetType.OUTRO
+            req.outro_asset_id, workspace_id=workspace_id, expected_type=BrandAssetType.OUTRO
         )
 
         row = ExportTemplate(
-            workspace_id=workspace.id,
+            workspace_id=workspace_id,
             is_system=False,
             name=req.name,
             description=req.description.strip(),
@@ -460,13 +471,13 @@ class ExportService:
     async def update_template(
         self, template_id: uuid.UUID, req: ExportTemplateUpdateRequest
     ) -> ExportTemplateResponse:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         tpl = (
             await self._session.execute(
                 select(ExportTemplate).where(ExportTemplate.id == template_id)
             )
         ).scalar_one_or_none()
-        if tpl is None or (not tpl.is_system and tpl.workspace_id != workspace.id):
+        if tpl is None or (not tpl.is_system and tpl.workspace_id != workspace_id):
             raise NotFoundError(
                 code="export_template_not_found",
                 message=f"Export template {template_id} was not found.",
@@ -480,17 +491,17 @@ class ExportService:
         fields_set = req.model_fields_set
         if "logo_asset_id" in fields_set:
             await self._require_brand_asset(
-                req.logo_asset_id, workspace_id=workspace.id, expected_type=BrandAssetType.LOGO
+                req.logo_asset_id, workspace_id=workspace_id, expected_type=BrandAssetType.LOGO
             )
             tpl.logo_asset_id = req.logo_asset_id
         if "intro_asset_id" in fields_set:
             await self._require_brand_asset(
-                req.intro_asset_id, workspace_id=workspace.id, expected_type=BrandAssetType.INTRO
+                req.intro_asset_id, workspace_id=workspace_id, expected_type=BrandAssetType.INTRO
             )
             tpl.intro_asset_id = req.intro_asset_id
         if "outro_asset_id" in fields_set:
             await self._require_brand_asset(
-                req.outro_asset_id, workspace_id=workspace.id, expected_type=BrandAssetType.OUTRO
+                req.outro_asset_id, workspace_id=workspace_id, expected_type=BrandAssetType.OUTRO
             )
             tpl.outro_asset_id = req.outro_asset_id
 
@@ -524,13 +535,13 @@ class ExportService:
         return self._to_template_response(tpl)
 
     async def delete_template(self, template_id: uuid.UUID) -> None:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         tpl = (
             await self._session.execute(
                 select(ExportTemplate).where(ExportTemplate.id == template_id)
             )
         ).scalar_one_or_none()
-        if tpl is None or (not tpl.is_system and tpl.workspace_id != workspace.id):
+        if tpl is None or (not tpl.is_system and tpl.workspace_id != workspace_id):
             raise NotFoundError(
                 code="export_template_not_found",
                 message=f"Export template {template_id} was not found.",
@@ -909,18 +920,20 @@ class ExportService:
         export_srt_sidecar: bool,
         template_snapshot: dict[str, object],
     ) -> ExportJobTriggerResponse:
+        if self._tenant is not None:
+            await QuotaService(self._session).reserve_monthly_export(workspace_id)
+
         processing_job_id = uuid.uuid4()
         export_job_id = uuid.uuid4()
 
         processing_job = ProcessingJob(
             id=processing_job_id,
-            workspace_id=workspace_id,
             project_id=clip.project_id,
             video_id=clip.video_id,
             job_type="export_video",
             status=PipelineJobStatus.QUEUED.value,
             stage="queued",
-            progress_percent=0,
+            percent=0,
         )
         export_job = ExportJob(
             id=export_job_id,
@@ -947,11 +960,11 @@ class ExportService:
         )
         event = JobEvent(
             job_id=processing_job_id,
-            workspace_id=workspace_id,
-            event_type="queued",
+            video_id=clip.video_id,
+            status=PipelineJobStatus.QUEUED.value,
             stage="queued",
             message=f"Video export queued ({aspect_ratio}, {resolution}, {output_format.upper()}).",
-            details={"export_job_id": str(export_job_id), "clip_id": str(clip.id)},
+            detail_json={"export_job_id": str(export_job_id), "clip_id": str(clip.id)},
         )
         self._session.add(processing_job)
         self._session.add(export_job)
@@ -969,6 +982,8 @@ class ExportService:
         try:
             await self._dispatcher.enqueue_render_export(payload)
         except Exception as exc:
+            if self._tenant is not None:
+                await QuotaService(self._session).release_monthly_export(workspace_id)
             export_job.status = ExportJobStatus.FAILED.value
             export_job.current_stage = "failed"
             export_job.error_code = "queue_dispatch_failed"
@@ -976,7 +991,7 @@ class ExportService:
             processing_job.status = PipelineJobStatus.FAILED.value
             processing_job.stage = "failed"
             processing_job.error_code = "queue_dispatch_failed"
-            processing_job.error_message = export_job.error_message
+            processing_job.error_detail = export_job.error_message
             await self._session.commit()
             raise ServiceUnavailableError(
                 "Background queue unavailable while dispatching export job."
@@ -997,13 +1012,13 @@ class ExportService:
         clip_id: uuid.UUID | None = None,
         status_filter: ExportJobStatus | None = None,
     ) -> ExportJobListResponse:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         if project_id is not None:
             await self._require_project(project_id)
         if clip_id is not None:
             await self._require_clip(clip_id)
 
-        stmt = select(ExportJob).where(ExportJob.workspace_id == workspace.id)
+        stmt = select(ExportJob).where(ExportJob.workspace_id == workspace_id)
         if project_id is not None:
             stmt = stmt.where(ExportJob.project_id == project_id)
         if clip_id is not None:
@@ -1075,11 +1090,11 @@ class ExportService:
             self._session.add(
                 JobEvent(
                     job_id=row.processing_job_id,
-                    workspace_id=row.workspace_id,
-                    event_type="cancelled",
+                    video_id=row.video_id,
+                    status=PipelineJobStatus.CANCELLED.value,
                     stage="cancelled",
                     message="Export job cancelled by user.",
-                    details={"export_job_id": str(row.id)},
+                    detail_json={"export_job_id": str(row.id)},
                 )
             )
         await self._session.commit()
@@ -1161,6 +1176,9 @@ class ExportService:
                 code="export_not_ready",
                 message="Exported video is not ready for download until rendering and verification complete.",
             )
+        assert_storage_key_belongs_to_workspace(
+            row.output_storage_key, row.workspace_id, allow_legacy_prefixes=True
+        )
         try:
             meta = await self._storage.get_metadata(row.output_storage_key)
         except StorageNotFoundError as exc:
@@ -1194,6 +1212,9 @@ class ExportService:
                 code="export_srt_not_ready",
                 message="Export SRT sidecar is unavailable for this export job.",
             )
+        assert_storage_key_belongs_to_workspace(
+            row.srt_storage_key, row.workspace_id, allow_legacy_prefixes=True
+        )
         try:
             meta = await self._storage.get_metadata(row.srt_storage_key)
         except StorageNotFoundError as exc:
@@ -1221,12 +1242,12 @@ class ExportService:
             yield chunk
 
     async def _require_export_job(self, export_id: uuid.UUID) -> tuple[ExportJob, str]:
-        _, workspace = await self._projects.get_or_create_dev_context()
+        workspace_id = await self._workspace_id()
         row = (
             await self._session.execute(
                 select(ExportJob).where(
                     ExportJob.id == export_id,
-                    ExportJob.workspace_id == workspace.id,
+                    ExportJob.workspace_id == workspace_id,
                 )
             )
         ).scalar_one_or_none()

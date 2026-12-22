@@ -31,6 +31,7 @@ class ProbeMetadataJobPayload(BaseModel):
     video_id: uuid.UUID
     project_id: uuid.UUID
     storage_key: str = Field(min_length=1, max_length=512)
+    workspace_id: uuid.UUID | None = None
 
 
 class TranscribeAudioJobPayload(BaseModel):
@@ -44,6 +45,7 @@ class TranscribeAudioJobPayload(BaseModel):
     audio_storage_key: str = Field(min_length=1, max_length=512)
     language_hint: str | None = Field(default=None, max_length=16)
     vad_filter: bool = True
+    workspace_id: uuid.UUID | None = None
 
 
 class AnalyzeContentJobPayload(BaseModel):
@@ -105,6 +107,14 @@ class RenderExportJobPayload(BaseModel):
     workspace_id: uuid.UUID
 
 
+class CleanupWorkspaceStorageJobPayload(BaseModel):
+    """Contract passed to ARQ cleanup_deleted_workspace_storage job (Phase 10)."""
+
+    workspace_id: uuid.UUID
+    storage_prefix: str
+    actor_user_id: uuid.UUID | None = None
+
+
 class DispatchedJob(BaseModel):
     """Result returned when a job is accepted into the queue."""
 
@@ -153,4 +163,10 @@ class JobDispatcher(Protocol):
         self, payload: RenderExportJobPayload
     ) -> DispatchedJob:
         """Enqueue a Phase 9 non-destructive video export render job."""
+        ...
+
+    async def enqueue_cleanup_workspace_storage(
+        self, payload: CleanupWorkspaceStorageJobPayload
+    ) -> DispatchedJob:
+        """Enqueue an idempotent Phase 10 cleanup job for deleted workspace storage."""
         ...

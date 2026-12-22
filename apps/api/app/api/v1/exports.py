@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, Query, Respons
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.api.deps import get_export_service
+from app.api.deps_auth import require_permission
 from app.api.v1.schemas import (
     BrandAssetListResponse,
     BrandAssetResponse,
@@ -22,6 +23,8 @@ from app.api.v1.schemas import (
 )
 from app.domain.editing_rules import RangeNotSatisfiableError
 from app.domain.ingestion import BrandAssetType, ExportJobStatus
+from app.domain.tenant import TenantContext
+from app.security.rbac import Permission
 from app.services.export_service import ExportService
 
 router = APIRouter(tags=["exports"])
@@ -42,6 +45,7 @@ async def upload_brand_asset(
     name: str = Form(..., min_length=1, max_length=160),
     project_id: uuid.UUID | None = Form(default=None),
     file: UploadFile = File(...),
+    _tenant: TenantContext = Depends(require_permission(Permission.BRAND_MANAGE)),
     service: ExportService = Depends(get_export_service),
 ) -> BrandAssetResponse:
     return await service.upload_brand_asset(
@@ -60,6 +64,7 @@ async def upload_brand_asset(
 async def list_brand_assets(
     asset_type: BrandAssetType | None = Query(default=None),
     project_id: uuid.UUID | None = Query(default=None),
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> BrandAssetListResponse:
     return await service.list_brand_assets(asset_type=asset_type, project_id=project_id)
@@ -71,6 +76,7 @@ async def list_brand_assets(
 )
 async def delete_brand_asset(
     asset_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.BRAND_MANAGE)),
     service: ExportService = Depends(get_export_service),
 ) -> Response:
     await service.delete_brand_asset(asset_id)
@@ -88,6 +94,7 @@ async def delete_brand_asset(
     status_code=status.HTTP_200_OK,
 )
 async def list_export_templates(
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportTemplateListResponse:
     return await service.list_templates()
@@ -100,6 +107,7 @@ async def list_export_templates(
 )
 async def create_export_template(
     payload: ExportTemplateCreateRequest,
+    _tenant: TenantContext = Depends(require_permission(Permission.TEMPLATE_MANAGE)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportTemplateResponse:
     return await service.create_template(payload)
@@ -113,6 +121,7 @@ async def create_export_template(
 async def update_export_template(
     template_id: uuid.UUID,
     payload: ExportTemplateUpdateRequest,
+    _tenant: TenantContext = Depends(require_permission(Permission.TEMPLATE_MANAGE)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportTemplateResponse:
     return await service.update_template(template_id, payload)
@@ -124,6 +133,7 @@ async def update_export_template(
 )
 async def delete_export_template(
     template_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.TEMPLATE_MANAGE)),
     service: ExportService = Depends(get_export_service),
 ) -> Response:
     await service.delete_template(template_id)
@@ -142,6 +152,7 @@ async def delete_export_template(
 )
 async def get_clip_subtitles(
     clip_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> SubtitleTrackResponse:
     return await service.get_subtitle_track(clip_id)
@@ -155,6 +166,7 @@ async def get_clip_subtitles(
 async def save_clip_subtitles(
     clip_id: uuid.UUID,
     payload: UpdateSubtitleTrackRequest,
+    _tenant: TenantContext = Depends(require_permission(Permission.SUBTITLE_EDIT)),
     service: ExportService = Depends(get_export_service),
 ) -> SubtitleTrackResponse:
     return await service.save_subtitle_track(clip_id, payload)
@@ -167,6 +179,7 @@ async def save_clip_subtitles(
 )
 async def reset_clip_subtitles(
     clip_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.SUBTITLE_EDIT)),
     service: ExportService = Depends(get_export_service),
 ) -> SubtitleTrackResponse:
     return await service.reset_subtitle_track(clip_id)
@@ -178,6 +191,7 @@ async def reset_clip_subtitles(
 )
 async def download_clip_subtitles_srt(
     clip_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> Response:
     content, filename = await service.export_clip_srt(clip_id)
@@ -201,6 +215,7 @@ async def download_clip_subtitles_srt(
 async def trigger_clip_export(
     clip_id: uuid.UUID,
     payload: TriggerExportRequest | None = Body(default=None),
+    _tenant: TenantContext = Depends(require_permission(Permission.JOB_TRIGGER)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobTriggerResponse:
     return await service.trigger_export(clip_id, payload or TriggerExportRequest())
@@ -214,6 +229,7 @@ async def trigger_clip_export(
 async def list_clip_exports(
     clip_id: uuid.UUID,
     status_filter: ExportJobStatus | None = Query(default=None, alias="status"),
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobListResponse:
     return await service.list_exports(clip_id=clip_id, status_filter=status_filter)
@@ -227,6 +243,7 @@ async def list_clip_exports(
 async def list_project_exports(
     project_id: uuid.UUID,
     status_filter: ExportJobStatus | None = Query(default=None, alias="status"),
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobListResponse:
     return await service.list_exports(project_id=project_id, status_filter=status_filter)
@@ -241,6 +258,7 @@ async def list_all_exports(
     project_id: uuid.UUID | None = Query(default=None),
     clip_id: uuid.UUID | None = Query(default=None),
     status_filter: ExportJobStatus | None = Query(default=None, alias="status"),
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobListResponse:
     return await service.list_exports(
@@ -255,6 +273,7 @@ async def list_all_exports(
 )
 async def get_export_job(
     export_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobResponse:
     return await service.get_export(export_id)
@@ -267,6 +286,7 @@ async def get_export_job(
 )
 async def cancel_export_job(
     export_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.JOB_TRIGGER)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobResponse:
     return await service.cancel_export(export_id)
@@ -279,6 +299,7 @@ async def cancel_export_job(
 )
 async def retry_export_job(
     export_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.JOB_TRIGGER)),
     service: ExportService = Depends(get_export_service),
 ) -> ExportJobTriggerResponse:
     return await service.retry_export(export_id)
@@ -290,6 +311,7 @@ async def retry_export_job(
 )
 async def delete_export_job(
     export_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_DELETE)),
     service: ExportService = Depends(get_export_service),
 ) -> Response:
     await service.delete_export(export_id)
@@ -301,6 +323,7 @@ async def download_exported_video(
     export_id: uuid.UUID,
     download: bool = Query(default=False),
     range_header: str | None = Header(default=None, alias="Range"),
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> Response:
     try:
@@ -345,6 +368,7 @@ async def download_exported_video(
 @router.get("/exports/{export_id}/subtitles.srt")
 async def download_exported_srt_sidecar(
     export_id: uuid.UUID,
+    _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> StreamingResponse:
     descriptor = await service.prepare_srt_download(export_id)

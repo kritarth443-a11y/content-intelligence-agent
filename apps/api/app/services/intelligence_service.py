@@ -34,6 +34,7 @@ from app.domain.ingestion import (
     TranscriptStatus,
 )
 from app.domain.jobs import AnalyzeContentJobPayload, JobDispatcher
+from app.domain.tenant import TenantContext
 from app.infrastructure.db.models import (
     ContentAnalysis,
     JobEvent,
@@ -45,6 +46,7 @@ from app.infrastructure.db.models import (
 )
 from app.infrastructure.storage.base import StorageBackend
 from app.services.project_service import ProjectService
+from app.services.quotas import QuotaService
 
 _ACTIVE_JOB_STATUSES: tuple[str, ...] = (
     PipelineJobStatus.QUEUED.value,
@@ -76,11 +78,13 @@ class IntelligenceService:
         storage: StorageBackend,
         dispatcher: JobDispatcher,
         settings: Settings,
+        tenant: TenantContext | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._dispatcher = dispatcher
         self._settings = settings
+        self._tenant = tenant
 
     async def trigger_analysis(
         self,
@@ -88,6 +92,8 @@ class IntelligenceService:
         payload: AnalyzeContentRequest,
     ) -> ContentAnalysisTriggerResponse:
         video, workspace_id = await self._require_owned_video(video_id)
+        if self._tenant is not None:
+            await QuotaService(self._session).check_llm_budget(workspace_id)
 
         transcript_stmt = (
             select(Transcript)
@@ -396,17 +402,17 @@ class IntelligenceService:
         )
 
     async def _require_owned_video(self, video_id: uuid.UUID) -> tuple[Video, uuid.UUID]:
-        project_service = ProjectService(self._session, self._storage)
-        _, workspace = await project_service.get_or_create_dev_context()
+        project_service = ProjectService(self._session, self._storage, tenant=self._tenant)
+        _, workspace_id = await project_service.resolve_workspace_ids()
         stmt = (
             select(Video)
             .join(Project, Video.project_id == Project.id)
-            .where(Video.id == video_id, Project.workspace_id == workspace.id)
+            .where(Video.id == video_id, Project.workspace_id == workspace_id)
         )
         video = (await self._session.execute(stmt)).scalar_one_or_none()
         if video is None:
             raise NotFoundError(code="video_not_found", message="Video not found.")
-        return video, workspace.id
+        return video, workspace_id
 
     async def _get_latest_analysis_or_none(self, video_id: uuid.UUID) -> ContentAnalysis | None:
         stmt = (
