@@ -342,7 +342,7 @@ class PublishingService:
     async def get_latest_for_clip(self, clip_id: uuid.UUID) -> PublishingPackageResponse:
         clip, video, _, _ = await self._require_owned_clip(clip_id)
         pkg = await self._require_latest_package(clip.id)
-        job = await self._get_latest_publishing_job(video.id)
+        job = await self._get_latest_publishing_job(video.id, clip.id)
         return self._to_package_response(pkg, clip_title=clip.title_hint, job=job)
 
     async def list_project_packages(
@@ -502,7 +502,7 @@ class PublishingService:
         )
         await self._session.commit()
         await self._session.refresh(pkg)
-        job = await self._get_latest_publishing_job(video.id)
+        job = await self._get_latest_publishing_job(video.id, clip.id)
         return self._to_package_response(pkg, clip_title=clip.title_hint, job=job)
 
     async def update_approval(
@@ -554,7 +554,7 @@ class PublishingService:
         )
         await self._session.commit()
         await self._session.refresh(pkg)
-        job = await self._get_latest_publishing_job(video.id)
+        job = await self._get_latest_publishing_job(video.id, clip.id)
         return self._to_package_response(pkg, clip_title=clip.title_hint, job=job)
 
     async def revert_package(
@@ -662,7 +662,7 @@ class PublishingService:
         )
         await self._session.commit()
         await self._session.refresh(pkg)
-        job = await self._get_latest_publishing_job(video.id)
+        job = await self._get_latest_publishing_job(video.id, clip.id)
         return self._to_package_response(pkg, clip_title=clip.title_hint, job=job)
 
     async def export_clip_package(
@@ -869,14 +869,40 @@ class PublishingService:
             )
         return pkg
 
+    async def _find_clip_publishing_job_ids(
+        self, video_id: uuid.UUID, clip_id: uuid.UUID
+    ) -> list[uuid.UUID]:
+        events = list(
+            (
+                await self._session.execute(
+                    select(JobEvent)
+                    .where(JobEvent.video_id == video_id)
+                    .order_by(JobEvent.created_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        target_clip = str(clip_id)
+        matched_ids: list[uuid.UUID] = []
+        for ev in events:
+            detail = ev.detail_json or {}
+            if str(detail.get("clip_id") or "") == target_clip and ev.job_id not in matched_ids:
+                matched_ids.append(ev.job_id)
+        return matched_ids
+
     async def _get_active_publishing_job(
         self, video_id: uuid.UUID, clip_id: uuid.UUID
     ) -> ProcessingJob | None:
+        clip_job_ids = await self._find_clip_publishing_job_ids(video_id, clip_id)
+        if not clip_job_ids:
+            return None
         jobs = list(
             (
                 await self._session.execute(
                     select(ProcessingJob)
                     .where(
+                        ProcessingJob.id.in_(clip_job_ids),
                         ProcessingJob.video_id == video_id,
                         ProcessingJob.job_type == "generate_publishing",
                         ProcessingJob.status.in_(_ACTIVE_JOB_STATUSES),
@@ -889,11 +915,17 @@ class PublishingService:
         )
         return jobs[0] if jobs else None
 
-    async def _get_latest_publishing_job(self, video_id: uuid.UUID) -> ProcessingJob | None:
+    async def _get_latest_publishing_job(
+        self, video_id: uuid.UUID, clip_id: uuid.UUID
+    ) -> ProcessingJob | None:
+        clip_job_ids = await self._find_clip_publishing_job_ids(video_id, clip_id)
+        if not clip_job_ids:
+            return None
         return (
             await self._session.execute(
                 select(ProcessingJob)
                 .where(
+                    ProcessingJob.id.in_(clip_job_ids),
                     ProcessingJob.video_id == video_id,
                     ProcessingJob.job_type == "generate_publishing",
                 )

@@ -404,6 +404,28 @@ class Phase8PublishingServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reverted.approval_status, PublishingApprovalStatus.DRAFT)
         self.assertEqual(reverted.description.text, "Baseline description.")
 
+        # 6. Job lookup isolates events strictly to matching clip_id
+        other_clip_id = uuid.uuid4()
+        job_a = uuid.uuid4()
+        job_b = uuid.uuid4()
+        iso_session = AsyncMock()
+        iso_session.execute = AsyncMock(
+            return_value=_FakeResult(
+                items=[
+                    SimpleNamespace(job_id=job_b, detail_json={"clip_id": str(other_clip_id)}),
+                    SimpleNamespace(job_id=job_a, detail_json={"clip_id": str(cid)}),
+                ]
+            )
+        )
+        iso_service = PublishingService(
+            session=iso_session,
+            storage=AsyncMock(),
+            dispatcher=AsyncMock(),
+            settings=SimpleNamespace(arq_max_tries=3, llm_provider="fake"),
+        )
+        matched_ids = await iso_service._find_clip_publishing_job_ids(vid, cid)
+        self.assertEqual(matched_ids, [job_a])
+
 
 if __name__ == "__main__":
     unittest.main()

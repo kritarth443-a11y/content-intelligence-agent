@@ -113,7 +113,7 @@ export function PublishingView({
   initialProjectId,
   initialVideoId,
 }: PublishingViewProps) {
-  const { state: previewState, resetState: resetPreviewState } = useDevPreview();
+  const { previewState, resetPreviewState } = useDevPreview();
 
   const projectSelectId = useId();
   const videoSelectId = useId();
@@ -298,7 +298,7 @@ export function PublishingView({
           return approved[0]?.id ?? "";
         });
       } catch (err) {
-        if (err instanceof ApiClientError && err.status === 404) {
+        if (err instanceof ApiClientError && err.statusCode === 404) {
           setAllClips([]);
           setSelectedClipId("");
           return;
@@ -333,7 +333,7 @@ export function PublishingView({
         setUsageSummary(usage);
         setRevisions(revList.items);
       } catch (err) {
-        if (err instanceof ApiClientError && err.status === 404) {
+        if (err instanceof ApiClientError && err.statusCode === 404) {
           setPkg(null);
           setUsageSummary(null);
           setRevisions([]);
@@ -709,10 +709,9 @@ export function PublishingView({
     return (
       <div className="space-y-6">
         <LoadingState
-          title="Loading Publishing Studio..."
-          description="Fetching approved clips, draft copy, grounding warnings, and revision history."
-          variant="card"
-          count={2}
+          variant="skeleton"
+          rows={4}
+          label="Loading Publishing Studio..."
         />
       </div>
     );
@@ -739,7 +738,7 @@ export function PublishingView({
       <div className="space-y-6">
         <ErrorState
           title="Unable to load Publishing Studio"
-          description="Simulated error preview state for Phase 8 Publishing Studio."
+          message="Simulated error preview state for Phase 8 Publishing Studio."
           onRetry={resetPreviewState}
           retryLabel="Restore Studio"
         />
@@ -898,7 +897,7 @@ export function PublishingView({
 
       {bannerMessage ? (
         <SuccessBanner
-          title={bannerMessage}
+          message={bannerMessage}
           onDismiss={() => setBannerMessage(null)}
         />
       ) : null}
@@ -915,12 +914,12 @@ export function PublishingView({
       {loadError ? (
         <ErrorState
           title="Unable to load Publishing Studio workspace"
-          description={loadError}
+          message={loadError}
           onRetry={() => void refreshWorkspace()}
           retryLabel="Retry"
         />
       ) : isLoadingWorkspace ? (
-        <LoadingState title="Loading project clips..." variant="card" count={1} />
+        <LoadingState variant="skeleton" rows={3} label="Loading project clips..." />
       ) : initialRequestedUnapprovedClip ? (
         <EmptyState
           title="Clip approval required before publishing"
@@ -1090,18 +1089,16 @@ export function PublishingView({
           </Card>
 
           {isLoadingPackage ? (
-            <LoadingState title="Loading publishing package..." variant="card" count={2} />
+            <LoadingState variant="skeleton" rows={4} label="Loading publishing package..." />
           ) : isJobActive && pkg ? (
             <LoadingState
-              title={`Generating publishing copy (${pkg.job_stage ?? pkg.status})...`}
-              description={`Job progress: ${pkg.job_percent ?? 15}%. Grounding checks and platform character calculations run automatically before completion.`}
-              variant="card"
-              count={1}
+              variant="spinner"
+              label={`Generating publishing copy (${pkg.job_stage ?? pkg.status} · ${pkg.job_percent ?? 15}%)...`}
             />
           ) : pkg && pkg.status === "failed" ? (
             <ErrorState
               title="Publishing generation failed"
-              description={pkg.error_message ?? pkg.error_code ?? "Worker job failed."}
+              message={pkg.error_message ?? pkg.error_code ?? "Worker job failed."}
               onRetry={() => void handleGenerateFull()}
               retryLabel="Retry Generation"
             />

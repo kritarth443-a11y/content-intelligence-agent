@@ -344,7 +344,7 @@ export function ClipsView() {
         if (err instanceof Error && err.name === "AbortError") {
           return;
         }
-        if (err instanceof ApiClientError && err.status === 404) {
+        if (err instanceof ApiClientError && err.statusCode === 404) {
           setRunSummary(null);
           setClipList(null);
           setUsageSummary(null);
