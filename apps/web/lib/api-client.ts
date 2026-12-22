@@ -1119,3 +1119,481 @@ export async function getClipUsageSummary(
     { method: "GET", signal },
   );
 }
+
+// =====================================================================
+// Phase 8 — AI Publishing Content Studio
+// =====================================================================
+
+export type ApiPublishingPlatform =
+  | "youtube_shorts"
+  | "instagram_reels"
+  | "tiktok"
+  | "linkedin"
+  | "youtube_long"
+  | "x_twitter";
+
+export type ApiPublishingVideoPurpose =
+  | "educational"
+  | "commentary"
+  | "storytelling"
+  | "product_demo"
+  | "podcast_interview"
+  | "tutorial"
+  | "news_analysis"
+  | "general";
+
+export type ApiPublishingTone = "neutral" | "informative" | "conversational" | "direct";
+
+export type ApiPublishingStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "retrying";
+
+export type ApiPublishingApprovalStatus = "draft" | "approved" | "needs_revision";
+
+export type ApiPublishingSectionKey =
+  | "hooks"
+  | "titles"
+  | "captions"
+  | "description"
+  | "hashtags"
+  | "ctas";
+
+export type ApiPublishingExportFormat = "md" | "txt" | "json";
+
+export interface ApiHookOption {
+  id: string;
+  style:
+    | "question"
+    | "contrarian"
+    | "curiosity_gap"
+    | "bold_claim"
+    | "direct_value"
+    | "story_open";
+  text: string;
+  grounded_segment_ids: string[];
+  rationale: string;
+}
+
+export interface ApiTitleOption {
+  id: string;
+  platform: ApiPublishingPlatform;
+  audience_focus: string;
+  text: string;
+  char_count: number;
+  platform_limit_status: "within_limit" | "near_limit" | "over_limit";
+  grounded_segment_ids: string[];
+}
+
+export interface ApiCaptionItem {
+  text: string;
+  char_count: number;
+  grounded_segment_ids: string[];
+}
+
+export interface ApiPlatformCaptionItem {
+  platform: ApiPublishingPlatform;
+  text: string;
+  char_count: number;
+  platform_limit_status: "within_limit" | "near_limit" | "over_limit";
+  grounded_segment_ids: string[];
+}
+
+export interface ApiCaptionSet {
+  short: ApiCaptionItem;
+  long: ApiCaptionItem;
+  informative: ApiCaptionItem;
+  conversational: ApiCaptionItem;
+  platform_specific: Record<string, ApiPlatformCaptionItem>;
+}
+
+export interface ApiDescriptionDraft {
+  text: string;
+  summary_bullets: string[];
+  grounded_segment_ids: string[];
+  unsupported_claim_flags: string[];
+}
+
+export interface ApiHashtagItem {
+  tag: string;
+  category: "topic" | "niche" | "format" | "broad";
+  relevance_reason: string;
+}
+
+export interface ApiRejectedHashtagItem {
+  tag: string;
+  reason: string;
+}
+
+export interface ApiHashtagSet {
+  tags: ApiHashtagItem[];
+  platform_sets: Record<string, string[]>;
+  rejected_tags: ApiRejectedHashtagItem[];
+}
+
+export interface ApiCTAOption {
+  id: string;
+  cta_type:
+    | "discussion_question"
+    | "save_reference"
+    | "watch_full_video"
+    | "follow_series"
+    | "share_with_peer"
+    | "apply_step"
+    | "comment_takeaway";
+  text: string;
+  fits_purpose_reason: string;
+}
+
+export interface ApiGeneratePublishingRequest {
+  video_purpose?: ApiPublishingVideoPurpose;
+  target_platforms?: ApiPublishingPlatform[];
+  tone?: ApiPublishingTone;
+  audience?: string | null;
+  instruction_note?: string | null;
+  use_heuristic_fallback?: boolean;
+}
+
+export interface ApiRegeneratePublishingRequest {
+  section: "all" | ApiPublishingSectionKey;
+  instruction_note?: string | null;
+  overwrite_user_edits?: boolean;
+  video_purpose?: ApiPublishingVideoPurpose;
+  target_platforms?: ApiPublishingPlatform[];
+  tone?: ApiPublishingTone;
+  audience?: string | null;
+  use_heuristic_fallback?: boolean;
+}
+
+export interface ApiUpdatePublishingDraftRequest {
+  hooks?: ApiHookOption[];
+  titles?: ApiTitleOption[];
+  captions?: ApiCaptionSet;
+  description?: ApiDescriptionDraft;
+  hashtags?: ApiHashtagSet;
+  ctas?: ApiCTAOption[];
+  note?: string | null;
+}
+
+export interface ApiApprovePublishingRequest {
+  approval_status: ApiPublishingApprovalStatus;
+  note?: string | null;
+  acknowledge_warnings?: boolean;
+}
+
+export interface ApiRevertPublishingRequest {
+  target: "ai_baseline" | "revision";
+  revision_id?: string | null;
+  section?: ApiPublishingSectionKey | null;
+  note?: string | null;
+}
+
+export interface ApiPublishingPackageTriggerResponse {
+  publishing_package_id: string;
+  clip_id: string;
+  video_id: string;
+  project_id: string;
+  job_id: string;
+  status: ApiPublishingStatus;
+  mode: "full" | "section";
+  section_key: ApiPublishingSectionKey | null;
+  already_queued: boolean;
+}
+
+export interface ApiPublishingPackage {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  video_id: string;
+  transcript_id: string;
+  clip_id: string;
+  clip_title: string;
+  analysis_id: string | null;
+  status: ApiPublishingStatus;
+  approval_status: ApiPublishingApprovalStatus;
+  approved_at: string | null;
+  warnings_acknowledged: boolean;
+  video_purpose: ApiPublishingVideoPurpose;
+  target_platforms: string[];
+  tone: ApiPublishingTone;
+  audience: string | null;
+  provider: string;
+  model: string;
+  prompt_version: string;
+  schema_version: string;
+  revision_number: number;
+  hooks: ApiHookOption[];
+  titles: ApiTitleOption[];
+  captions: ApiCaptionSet | null;
+  description: ApiDescriptionDraft | null;
+  hashtags: ApiHashtagSet | null;
+  ctas: ApiCTAOption[];
+  user_edited_sections: string[];
+  validation_warnings: string[];
+  unsupported_claim_flags: string[];
+  is_edited: boolean;
+  ai_baseline_available: boolean;
+  error_code: string | null;
+  error_message: string | null;
+  job_id: string | null;
+  job_status: ApiJobStatus | null;
+  job_stage: string | null;
+  job_percent: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiPublishingPackageListResponse {
+  project_id: string;
+  total: number;
+  approved_count: number;
+  items: ApiPublishingPackage[];
+}
+
+export interface ApiPublishingRevision {
+  id: string;
+  publishing_package_id: string;
+  revision_number: number;
+  change_type:
+    | "ai_generated"
+    | "ai_regenerated_section"
+    | "user_saved"
+    | "approved"
+    | "reverted";
+  changed_sections: string[];
+  snapshot: Record<string, unknown>;
+  note: string | null;
+  created_at: string;
+}
+
+export interface ApiPublishingRevisionListResponse {
+  publishing_package_id: string;
+  clip_id: string;
+  total: number;
+  items: ApiPublishingRevision[];
+}
+
+export interface ApiPublishingUsageSummary {
+  project_id: string;
+  clip_id: string | null;
+  publishing_package_id: string | null;
+  call_count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_estimated_cost_usd: string | number;
+  by_stage: ApiLLMUsageStageBreakdown[];
+  records: ApiLLMUsageRecord[];
+}
+
+export interface ApiPublishingExportFile {
+  content: string;
+  mediaType: string;
+  filename: string;
+}
+
+function extractDownloadFilename(
+  disposition: string | null,
+  fallback: string,
+): string {
+  if (!disposition) {
+    return fallback;
+  }
+  const match = /filename="?([^";\r\n]+)"?/i.exec(disposition);
+  return match?.[1]?.trim() || fallback;
+}
+
+export async function generateClipPublishing(
+  clipId: string,
+  payload?: ApiGeneratePublishingRequest,
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackageTriggerResponse> {
+  return requestJson<ApiPublishingPackageTriggerResponse>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing/generate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+      signal,
+    },
+  );
+}
+
+export async function regenerateClipPublishing(
+  clipId: string,
+  payload: ApiRegeneratePublishingRequest,
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackageTriggerResponse> {
+  return requestJson<ApiPublishingPackageTriggerResponse>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing/regenerate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function getClipPublishing(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackage> {
+  return requestJson<ApiPublishingPackage>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing`,
+    { method: "GET", signal },
+  );
+}
+
+export async function listClipPublishingRevisions(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiPublishingRevisionListResponse> {
+  return requestJson<ApiPublishingRevisionListResponse>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing/revisions`,
+    { method: "GET", signal },
+  );
+}
+
+export async function saveClipPublishingDraft(
+  clipId: string,
+  payload: ApiUpdatePublishingDraftRequest,
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackage> {
+  return requestJson<ApiPublishingPackage>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function updateClipPublishingApproval(
+  clipId: string,
+  payload: ApiApprovePublishingRequest,
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackage> {
+  return requestJson<ApiPublishingPackage>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing/approval`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function revertClipPublishing(
+  clipId: string,
+  payload: ApiRevertPublishingRequest,
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackage> {
+  return requestJson<ApiPublishingPackage>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing/revert`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+}
+
+export async function listProjectPublishingPackages(
+  projectId: string,
+  params?: {
+    video_id?: string;
+    approval_status?: ApiPublishingApprovalStatus;
+  },
+  signal?: AbortSignal,
+): Promise<ApiPublishingPackageListResponse> {
+  const query = new URLSearchParams();
+  if (params?.video_id) {
+    query.set("video_id", params.video_id);
+  }
+  if (params?.approval_status) {
+    query.set("approval_status", params.approval_status);
+  }
+  const suffix = query.toString();
+  return requestJson<ApiPublishingPackageListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/publishing${suffix ? `?${suffix}` : ""}`,
+    { method: "GET", signal },
+  );
+}
+
+export function getClipPublishingExportUrl(
+  clipId: string,
+  format: ApiPublishingExportFormat,
+): string {
+  return `${getApiBaseUrl()}/api/v1/clips/${encodeURIComponent(clipId)}/publishing/export?format=${encodeURIComponent(format)}`;
+}
+
+export function getProjectPublishingBundleExportUrl(
+  projectId: string,
+  format: ApiPublishingExportFormat,
+): string {
+  return `${getApiBaseUrl()}/api/v1/projects/${encodeURIComponent(projectId)}/publishing/export?format=${encodeURIComponent(format)}`;
+}
+
+export async function exportClipPublishingText(
+  clipId: string,
+  format: ApiPublishingExportFormat,
+  signal?: AbortSignal,
+): Promise<ApiPublishingExportFile> {
+  const url = getClipPublishingExportUrl(clipId, format);
+  const response = await fetch(url, { method: "GET", cache: "no-store", signal });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+  return {
+    content: await response.text(),
+    mediaType: response.headers.get("Content-Type") ?? "text/plain; charset=utf-8",
+    filename: extractDownloadFilename(
+      response.headers.get("Content-Disposition"),
+      `publishing-package.${format}`,
+    ),
+  };
+}
+
+export async function exportProjectPublishingBundleText(
+  projectId: string,
+  format: ApiPublishingExportFormat,
+  signal?: AbortSignal,
+): Promise<ApiPublishingExportFile> {
+  const url = getProjectPublishingBundleExportUrl(projectId, format);
+  const response = await fetch(url, { method: "GET", cache: "no-store", signal });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw parseErrorPayload(text, response.status);
+  }
+  return {
+    content: await response.text(),
+    mediaType: response.headers.get("Content-Type") ?? "text/plain; charset=utf-8",
+    filename: extractDownloadFilename(
+      response.headers.get("Content-Disposition"),
+      `publishing-bundle.${format}`,
+    ),
+  };
+}
+
+export async function getClipPublishingUsage(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<ApiPublishingUsageSummary> {
+  return requestJson<ApiPublishingUsageSummary>(
+    `/api/v1/clips/${encodeURIComponent(clipId)}/publishing/usage`,
+    { method: "GET", signal },
+  );
+}
+
+export async function getProjectPublishingUsage(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ApiPublishingUsageSummary> {
+  return requestJson<ApiPublishingUsageSummary>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/publishing/usage`,
+    { method: "GET", signal },
+  );
+}

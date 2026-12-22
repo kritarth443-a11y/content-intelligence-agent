@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import AnalysisPage from "@/app/analysis/page";
 import ClipsPage from "@/app/clips/page";
+import ClipPublishingPage from "@/app/clips/[clipId]/publishing/page";
 import DashboardPage from "@/app/dashboard/page";
 import HomePage from "@/app/page";
 import ProjectDetailPage from "@/app/projects/[projectId]/page";
 import ProjectsPage from "@/app/projects/page";
+import PublishingPage from "@/app/publishing/page";
 import SettingsPage from "@/app/settings/page";
 import UploadPage from "@/app/upload/page";
 import { AppShell } from "@/components/shell";
@@ -265,6 +267,28 @@ describe("Route pages", () => {
     expect(screen.getByLabelText("Project")).toBeInTheDocument();
     expect(screen.getByLabelText("Video")).toBeInTheDocument();
     expect(screen.queryByText(/viral guarantee/i)).not.toBeInTheDocument();
+  });
+
+  it("renders PublishingPage and dynamic ClipPublishingPage routes safely", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const { unmount } = render(<PublishingPage />);
+    expect(screen.getByRole("heading", { level: 1, name: "Publishing Studio" })).toBeInTheDocument();
+    expect(screen.getByText("Phase 8 Live API")).toBeInTheDocument();
+    unmount();
+
+    const clipElement = await ClipPublishingPage({
+      params: Promise.resolve({ clipId: "clip-123" }),
+      searchParams: Promise.resolve({ project: "proj-1", video: "vid-1" }),
+    });
+    render(clipElement);
+    expect(screen.getByRole("heading", { level: 1, name: "Publishing Studio" })).toBeInTheDocument();
   });
 
   it("renders SettingsPage with preferences, workspace profile, and live HealthStatusCard", async () => {

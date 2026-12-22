@@ -1157,6 +1157,25 @@ export function ClipsView() {
                           Reset Review
                         </Button>
                       ) : null}
+                      {clip.review_status === "approved" ? (
+                        <ButtonLink
+                          href={`/clips/${encodeURIComponent(clip.id)}/publishing?project=${encodeURIComponent(clip.project_id)}&video=${encodeURIComponent(clip.video_id)}`}
+                          variant="primary"
+                          size="sm"
+                        >
+                          Open Publishing Studio
+                        </ButtonLink>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled
+                          title="Approve this clip candidate first to generate publishing copy"
+                        >
+                          Approve to Publish
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </CardHeader>

@@ -1,4 +1,11 @@
-export type NavIconKey = "dashboard" | "upload" | "projects" | "analysis" | "clips" | "settings";
+export type NavIconKey =
+  | "dashboard"
+  | "upload"
+  | "projects"
+  | "analysis"
+  | "clips"
+  | "publishing"
+  | "settings";
 
 export interface NavItem {
   id: NavIconKey;
@@ -51,6 +58,13 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     description: "7-signal explainable short-form clip candidates",
   },
   {
+    id: "publishing",
+    label: "Publishing",
+    href: "/publishing",
+    description: "Hooks, titles, captions, hashtags, CTAs, and copy exports",
+    matchPrefix: true,
+  },
+  {
     id: "settings",
     label: "Settings",
     href: "/settings",
@@ -96,6 +110,17 @@ export function getRouteHeaderMeta(pathname: string | null | undefined): RouteHe
         { label: "Workspace" },
         { label: "Projects", href: "/projects" },
         { label: "Project Workspace" },
+      ],
+    };
+  }
+
+  if (current.startsWith("/clips/") && current.endsWith("/publishing")) {
+    return {
+      title: "Publishing Studio",
+      breadcrumbs: [
+        { label: "Workspace" },
+        { label: "Clips", href: "/clips" },
+        { label: "Publishing Studio" },
       ],
     };
   }
