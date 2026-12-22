@@ -366,6 +366,15 @@ class _FakeSession:
 
 @unittest.skipUnless(_HAS_ARQ, "arq package required for generate_clip_publishing ARQ tests")
 class GeneratePublishingJobTests(unittest.IsolatedAsyncioTestCase):
+    def test_processing_job_updates_use_attempt_column(self) -> None:
+        publishing_source = (WORKER_ROOT / "app/jobs/generate_publishing.py").read_text(encoding="utf-8")
+        export_source = (WORKER_ROOT / "app/jobs/render_export.py").read_text(encoding="utf-8")
+
+        self.assertIn("attempt = :attempts", publishing_source)
+        self.assertIn("attempt = :attempts", export_source)
+        self.assertNotIn("attempts = :attempts", publishing_source)
+        self.assertNotIn("attempts = :attempts", export_source)
+
     async def test_worker_settings_registers_generate_clip_publishing(self) -> None:
         from app.jobs.generate_publishing import generate_clip_publishing
         from app.main import WorkerSettings

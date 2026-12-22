@@ -10,8 +10,8 @@ import uuid
 class TranscriptionRequest:
     """Normalized request passed into any TranscriptionBackend implementation."""
 
-    project_id: uuid.UUID
-    video_id: uuid.UUID
+    project_id: uuid.UUID | None
+    video_id: uuid.UUID | None
     audio_path: Path
     audio_asset_id: uuid.UUID | None = None
     allowed_root: Path | None = None

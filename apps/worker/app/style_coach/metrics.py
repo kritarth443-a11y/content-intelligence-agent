@@ -25,7 +25,7 @@ from app.style_coach.schemas import (
 )
 
 _SCDET_TIME_RE = re.compile(
-    r"(?:lavfi\.scdet\.time|pts_time)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)"
+    r"(?:lavfi\.scdet\.time|lavfi\.scd\.time|pts_time)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)"
 )
 _SILENCE_START_RE = re.compile(r"silence_start:\s*([0-9]+(?:\.[0-9]+)?)")
 _SILENCE_END_RE = re.compile(

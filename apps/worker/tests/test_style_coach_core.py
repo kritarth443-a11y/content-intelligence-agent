@@ -62,7 +62,7 @@ class Phase115StyleCoachCoreTests(unittest.TestCase):
     def test_parsers_handle_cuts_static_stretches_silence_and_loudness(self) -> None:
         scdet_log = "\n".join(
             [
-                "[Parsed_scdet_0] lavfi.scdet.score: 25.2, lavfi.scdet.time: 2.0",
+                "[scdet @ 0x1] lavfi.scd.score: 25.2, lavfi.scd.time: 2.0",
                 "[Parsed_scdet_0] lavfi.scdet.score: 18.0, lavfi.scdet.time: 4.5",
                 "[Parsed_scdet_0] lavfi.scdet.score: 22.1, lavfi.scdet.time: 16.0",
             ]

@@ -725,6 +725,12 @@ class StyleCoachService:
             status=PipelineJobStatus.QUEUED.value,
             stage="queued",
             message=f"Queued Phase 11.5 style coaching against blueprint {bp.name}.",
+            detail_json={
+                "report_id": str(report_id),
+                "blueprint_id": str(bp.id),
+                "transcript_id": str(transcript.id),
+                "use_heuristic_fallback": payload.use_heuristic_fallback,
+            },
         )
         report = StyleCoachingReport(
             id=report_id,

@@ -104,9 +104,11 @@ class ArqJobDispatcher(JobDispatcher):
             enqueued_at=datetime.now(timezone.utc),
         )
 
-    async def enqueue_probe_metadata(self, payload: ProbeMetadataJobPayload) -> DispatchedJob:
+    async def enqueue_probe_metadata(
+        self, payload: ProbeMetadataJobPayload, *, queue_job_id: str | None = None
+    ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "probe_video_metadata",
             payload.model_dump(mode="json"),
@@ -121,10 +123,10 @@ class ArqJobDispatcher(JobDispatcher):
         )
 
     async def enqueue_transcribe_video_audio(
-        self, payload: TranscribeAudioJobPayload
+        self, payload: TranscribeAudioJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "transcribe_video_audio",
             payload.model_dump(mode="json"),
@@ -139,10 +141,10 @@ class ArqJobDispatcher(JobDispatcher):
         )
 
     async def enqueue_analyze_content(
-        self, payload: AnalyzeContentJobPayload
+        self, payload: AnalyzeContentJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "analyze_video_content",
             payload.model_dump(mode="json"),
@@ -157,10 +159,10 @@ class ArqJobDispatcher(JobDispatcher):
         )
 
     async def enqueue_discover_clips(
-        self, payload: DiscoverClipsJobPayload
+        self, payload: DiscoverClipsJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "discover_video_clips",
             payload.model_dump(mode="json"),
@@ -175,10 +177,10 @@ class ArqJobDispatcher(JobDispatcher):
         )
 
     async def enqueue_generate_publishing(
-        self, payload: GeneratePublishingJobPayload
+        self, payload: GeneratePublishingJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "generate_clip_publishing",
             payload.model_dump(mode="json"),
@@ -193,10 +195,10 @@ class ArqJobDispatcher(JobDispatcher):
         )
 
     async def enqueue_render_export(
-        self, payload: RenderExportJobPayload
+        self, payload: RenderExportJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "render_video_export",
             payload.model_dump(mode="json"),
@@ -247,10 +249,10 @@ class ArqJobDispatcher(JobDispatcher):
         )
 
     async def enqueue_generate_style_coaching(
-        self, payload: GenerateStyleCoachingJobPayload
+        self, payload: GenerateStyleCoachingJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         pool = await self._queue_manager.get_pool()
-        job_id = str(payload.job_id)
+        job_id = queue_job_id or str(payload.job_id)
         job = await pool.enqueue_job(
             "generate_style_coaching_report",
             payload.model_dump(mode="json"),

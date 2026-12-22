@@ -152,36 +152,38 @@ class JobDispatcher(Protocol):
         """Enqueue a minimal ping verification job."""
         ...
 
-    async def enqueue_probe_metadata(self, payload: ProbeMetadataJobPayload) -> DispatchedJob:
+    async def enqueue_probe_metadata(
+        self, payload: ProbeMetadataJobPayload, *, queue_job_id: str | None = None
+    ) -> DispatchedJob:
         """Enqueue a Phase 3 FFprobe metadata extraction job."""
         ...
 
     async def enqueue_transcribe_video_audio(
-        self, payload: TranscribeAudioJobPayload
+        self, payload: TranscribeAudioJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         """Enqueue a Phase 5 speech-to-text transcription job."""
         ...
 
     async def enqueue_analyze_content(
-        self, payload: AnalyzeContentJobPayload
+        self, payload: AnalyzeContentJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         """Enqueue a Phase 6 hierarchical transcript intelligence job."""
         ...
 
     async def enqueue_discover_clips(
-        self, payload: DiscoverClipsJobPayload
+        self, payload: DiscoverClipsJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         """Enqueue a Phase 7 short-form clip discovery and scoring job."""
         ...
 
     async def enqueue_generate_publishing(
-        self, payload: GeneratePublishingJobPayload
+        self, payload: GeneratePublishingJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         """Enqueue a Phase 8 clip publishing content generation job."""
         ...
 
     async def enqueue_render_export(
-        self, payload: RenderExportJobPayload
+        self, payload: RenderExportJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         """Enqueue a Phase 9 non-destructive video export render job."""
         ...
@@ -199,7 +201,7 @@ class JobDispatcher(Protocol):
         ...
 
     async def enqueue_generate_style_coaching(
-        self, payload: GenerateStyleCoachingJobPayload
+        self, payload: GenerateStyleCoachingJobPayload, *, queue_job_id: str | None = None
     ) -> DispatchedJob:
         """Enqueue a Phase 11.5 per-video gap-analysis coaching job."""
         ...

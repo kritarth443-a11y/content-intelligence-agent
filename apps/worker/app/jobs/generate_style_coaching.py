@@ -169,7 +169,7 @@ async def generate_style_coaching_report(
                 session,
                 video_id=payload.video_id,
                 project_id=payload.project_id,
-                workspace_id=payload.workspace_id,
+                expected_workspace_id=payload.workspace_id,
             )
 
             report_row = (
@@ -318,7 +318,6 @@ async def generate_style_coaching_report(
             else:
                 metadata = await run_ffprobe(
                     source_path,
-                    file_size_bytes=int(video_row["file_size_bytes"] or 0),
                     timeout_seconds=ffprobe_timeout,
                 )
 

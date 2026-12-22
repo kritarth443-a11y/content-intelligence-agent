@@ -56,6 +56,14 @@ _HAS_PYDANTIC_SETTINGS = importlib.util.find_spec("pydantic_settings") is not No
 
 
 class Phase9ApiRulesAndBoundariesTests(unittest.IsolatedAsyncioTestCase):
+    def test_publishing_and_export_job_tenant_constructor_guards(self) -> None:
+        publishing_source = (API_ROOT / "app/services/publishing_service.py").read_text(encoding="utf-8")
+        export_source = (API_ROOT / "app/services/export_service.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("workspace_id=workspace_id,\n            project_id=", publishing_source)
+        self.assertNotIn("Transcript.workspace_id", export_source)
+        self.assertIn("self._session.add(processing_job)\n        await self._session.flush()", export_source)
+
     def test_zero_worker_imports_inside_apps_api(self) -> None:
         app_dir = API_ROOT / "app"
         for py_file in app_dir.rglob("*.py"):

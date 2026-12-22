@@ -162,14 +162,13 @@ class PublishingService:
             pkg.error_message = None
 
         job = ProcessingJob(
-            workspace_id=workspace_id,
             project_id=video.project_id,
             video_id=video.id,
             job_type="generate_publishing",
             status=PipelineJobStatus.QUEUED.value,
             stage="queued",
             percent=0,
-            attempts=0,
+            attempt=1,
             max_attempts=self._settings.arq_max_tries,
         )
         self._session.add(job)
@@ -186,6 +185,8 @@ class PublishingService:
                     "publishing_package_id": str(pkg.id),
                     "clip_id": str(clip.id),
                     "mode": "full",
+                    "overwrite_user_edits": True,
+                    "use_heuristic_fallback": payload.use_heuristic_fallback,
                 },
             )
         )
@@ -285,14 +286,13 @@ class PublishingService:
         section_key = None if payload.section == "all" else payload.section
 
         job = ProcessingJob(
-            workspace_id=workspace_id,
             project_id=video.project_id,
             video_id=video.id,
             job_type="generate_publishing",
             status=PipelineJobStatus.QUEUED.value,
             stage="queued",
             percent=0,
-            attempts=0,
+            attempt=1,
             max_attempts=self._settings.arq_max_tries,
         )
         self._session.add(job)
@@ -309,6 +309,8 @@ class PublishingService:
                     "clip_id": str(clip.id),
                     "mode": mode,
                     "section_key": section_key,
+                    "overwrite_user_edits": payload.overwrite_user_edits,
+                    "use_heuristic_fallback": payload.use_heuristic_fallback,
                 },
             )
         )

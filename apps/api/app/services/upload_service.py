@@ -3,11 +3,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 import hashlib
 import logging
+from typing import TypeVar
 import uuid
 
 from fastapi import status as http_status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Select
 
 from app.api.v1.schemas import (
     JobEventResponse,
@@ -23,9 +25,30 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
     PayloadTooLargeError,
+    ServiceUnavailableError,
 )
-from app.domain.ingestion import PipelineJobStatus, VideoAssetKind, VideoStatus
-from app.domain.jobs import JobDispatcher, ProbeMetadataJobPayload
+from app.domain.ingestion import (
+    AnalysisStatus,
+    ClipRunStatus,
+    ExportJobStatus,
+    PipelineJobStatus,
+    PublishingStatus,
+    StyleCoachingStatus,
+    TranscriptStatus,
+    VideoAssetKind,
+    VideoStatus,
+)
+from app.domain.jobs import (
+    AnalyzeContentJobPayload,
+    DispatchedJob,
+    DiscoverClipsJobPayload,
+    GeneratePublishingJobPayload,
+    GenerateStyleCoachingJobPayload,
+    JobDispatcher,
+    ProbeMetadataJobPayload,
+    RenderExportJobPayload,
+    TranscribeAudioJobPayload,
+)
 from app.domain.tenant import TenantContext
 from app.domain.validation import (
     UploadValidationError,
@@ -34,7 +57,20 @@ from app.domain.validation import (
     validate_job_transition,
     validate_video_magic_bytes,
 )
-from app.infrastructure.db.models import JobEvent, ProcessingJob, Project, SecurityAuditLog, Video, VideoAsset
+from app.infrastructure.db.models import (
+    ClipRun,
+    ContentAnalysis,
+    ExportJob,
+    JobEvent,
+    ProcessingJob,
+    Project,
+    PublishingPackage,
+    SecurityAuditLog,
+    StyleCoachingReport,
+    Transcript,
+    Video,
+    VideoAsset,
+)
 from app.infrastructure.storage.base import StorageBackend
 from app.infrastructure.storage.keys import (
     generate_staging_storage_key,
@@ -51,6 +87,17 @@ from app.services.project_service import ProjectService
 from app.services.quotas import QuotaService
 
 logger = logging.getLogger(__name__)
+
+RetryJobPayload = (
+    ProbeMetadataJobPayload
+    | TranscribeAudioJobPayload
+    | AnalyzeContentJobPayload
+    | DiscoverClipsJobPayload
+    | GeneratePublishingJobPayload
+    | RenderExportJobPayload
+    | GenerateStyleCoachingJobPayload
+)
+RetryRecord = TypeVar("RetryRecord")
 
 
 class UploadService:
@@ -397,12 +444,33 @@ class UploadService:
             )
 
         video = await self._require_owned_video(job.video_id)
-        if not video.storage_key:
+        if video.project_id != job.project_id:
+            raise ConflictError(
+                code="job_video_mismatch",
+                message="Processing job does not belong to its referenced video project.",
+            )
+        if job.job_type in {"probe_metadata", "export_video"} and not video.storage_key:
             raise AppError(
                 code="missing_source_media",
                 message="Cannot retry job without a stored source video.",
                 status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
+
+        project_stmt = select(Project).where(Project.id == job.project_id)
+        project = (await self._session.execute(project_stmt)).scalar_one_or_none()
+        if project is None:
+            raise ConflictError(
+                code="retry_context_unavailable",
+                message="The project required to retry this job is no longer available.",
+            )
+        workspace_id = project.workspace_id
+        event_detail = await self._load_retry_event_detail(job.id)
+        retry_payload, related_record = await self._build_retry_payload(
+            job=job,
+            video=video,
+            workspace_id=workspace_id,
+            detail=event_detail,
+        )
 
         job.status = PipelineJobStatus.QUEUED.value
         job.stage = "queued"
@@ -411,9 +479,13 @@ class UploadService:
         job.max_attempts = max(job.max_attempts, job.attempt)
         job.error_code = None
         job.error_detail = None
+        job.error_message = None
+        job.started_at = None
         job.completed_at = None
-        video.status = VideoStatus.QUEUED.value
-        video.error_message = None
+        self._set_retry_related_status(related_record, PipelineJobStatus.QUEUED)
+        if job.job_type == "probe_metadata":
+            video.status = VideoStatus.QUEUED.value
+            video.error_message = None
 
         self._session.add(
             JobEvent(
@@ -422,18 +494,44 @@ class UploadService:
                 status=PipelineJobStatus.QUEUED.value,
                 stage="queued",
                 message=f"Re-queued job manually (attempt {job.attempt}).",
+                detail_json=retry_payload.model_dump(mode="json"),
             )
         )
         await self._session.commit()
 
-        dispatched = await self._dispatcher.enqueue_probe_metadata(
-            ProbeMetadataJobPayload(
-                job_id=job.id,
-                video_id=video.id,
-                project_id=video.project_id,
-                storage_key=video.storage_key,
+        queue_job_id = f"{job.id}-attempt-{job.attempt}"
+        try:
+            dispatched = await self._dispatch_retry_payload(
+                retry_payload, queue_job_id=queue_job_id
             )
-        )
+        except Exception as exc:
+            logger.exception(
+                "Failed to dispatch retried processing job",
+                extra={
+                    "extra_fields": {
+                        "job_id": str(job.id),
+                        "job_type": job.job_type,
+                        "attempt": job.attempt,
+                    }
+                },
+            )
+            job.status = PipelineJobStatus.FAILED.value
+            job.stage = "failed"
+            job.error_code = "queue_dispatch_failed"
+            job.error_detail = "Background queue unavailable while retrying job."
+            job.error_message = job.error_detail
+            job.completed_at = datetime.now(timezone.utc)
+            self._set_retry_related_status(
+                related_record,
+                PipelineJobStatus.FAILED,
+                error_code="queue_dispatch_failed",
+                error_message=job.error_detail,
+            )
+            await self._session.commit()
+            raise ServiceUnavailableError(
+                "Background queue unavailable while retrying job."
+            ) from exc
+
         job.arq_job_id = dispatched.job_id
         await self._session.commit()
 
@@ -472,6 +570,334 @@ class UploadService:
                 )
                 for ev in events
             ],
+        )
+
+    async def _load_retry_event_detail(self, job_id: uuid.UUID) -> dict[str, object]:
+        stmt = (
+            select(JobEvent.detail_json)
+            .where(JobEvent.job_id == job_id)
+            .order_by(JobEvent.created_at.desc())
+        )
+        result = await self._session.execute(stmt)
+        detail: dict[str, object] = {}
+        for event_detail in reversed(result.scalars().all()):
+            if isinstance(event_detail, dict):
+                detail.update(event_detail)
+        return detail
+
+    async def _build_retry_payload(
+        self,
+        *,
+        job: ProcessingJob,
+        video: Video,
+        workspace_id: uuid.UUID,
+        detail: dict[str, object],
+    ) -> tuple[RetryJobPayload, object | None]:
+        if job.job_type == "probe_metadata":
+            if not video.storage_key:
+                raise AppError(
+                    code="missing_source_media",
+                    message="Cannot retry metadata probing without a stored source video.",
+                    status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return (
+                ProbeMetadataJobPayload(
+                    job_id=job.id,
+                    video_id=video.id,
+                    project_id=job.project_id,
+                    storage_key=video.storage_key,
+                    workspace_id=workspace_id,
+                ),
+                None,
+            )
+
+        if job.job_type == "transcribe_audio":
+            transcript_id = self._retry_detail_uuid(detail, "transcript_id")
+            audio_asset_id = self._retry_detail_uuid(detail, "audio_asset_id")
+            transcript = await self._retry_related_record(
+                select(Transcript).where(
+                    Transcript.id == transcript_id,
+                    Transcript.video_id == video.id,
+                ),
+                "transcript",
+            )
+            audio_asset = await self._retry_related_record(
+                select(VideoAsset).where(
+                    VideoAsset.id == audio_asset_id,
+                    VideoAsset.video_id == video.id,
+                    VideoAsset.asset_kind == VideoAssetKind.AUDIO.value,
+                ),
+                "audio asset",
+            )
+            if not audio_asset.storage_key:
+                raise ConflictError(
+                    code="retry_context_unavailable",
+                    message="The audio asset required to retry transcription is unavailable.",
+                )
+            return (
+                TranscribeAudioJobPayload(
+                    job_id=job.id,
+                    transcript_id=transcript.id,
+                    video_id=video.id,
+                    project_id=job.project_id,
+                    audio_asset_id=audio_asset.id,
+                    audio_storage_key=audio_asset.storage_key,
+                    language_hint=transcript.language,
+                    workspace_id=workspace_id,
+                ),
+                transcript,
+            )
+
+        if job.job_type == "analyze_content":
+            analysis_id = self._retry_detail_uuid(detail, "analysis_id")
+            transcript_id = self._retry_detail_uuid(detail, "transcript_id")
+            analysis = await self._retry_related_record(
+                select(ContentAnalysis).where(
+                    ContentAnalysis.id == analysis_id,
+                    ContentAnalysis.video_id == video.id,
+                    ContentAnalysis.project_id == job.project_id,
+                    ContentAnalysis.workspace_id == workspace_id,
+                ),
+                "content analysis",
+            )
+            transcript = await self._retry_related_record(
+                select(Transcript).where(
+                    Transcript.id == transcript_id,
+                    Transcript.video_id == video.id,
+                    Transcript.project_id == job.project_id,
+                ),
+                "transcript",
+            )
+            return (
+                AnalyzeContentJobPayload(
+                    job_id=job.id,
+                    analysis_id=analysis.id,
+                    transcript_id=transcript.id,
+                    video_id=video.id,
+                    project_id=job.project_id,
+                    workspace_id=workspace_id,
+                ),
+                analysis,
+            )
+
+        if job.job_type == "discover_clips":
+            clip_run_id = self._retry_detail_uuid(detail, "clip_run_id")
+            clip_run = await self._retry_related_record(
+                select(ClipRun).where(
+                    ClipRun.id == clip_run_id,
+                    ClipRun.video_id == video.id,
+                    ClipRun.project_id == job.project_id,
+                    ClipRun.workspace_id == workspace_id,
+                ),
+                "clip discovery run",
+            )
+            return (
+                DiscoverClipsJobPayload(
+                    job_id=job.id,
+                    clip_run_id=clip_run.id,
+                    transcript_id=clip_run.transcript_id,
+                    video_id=video.id,
+                    project_id=job.project_id,
+                    workspace_id=workspace_id,
+                    analysis_id=clip_run.analysis_id,
+                    target_min_duration_ms=clip_run.target_min_duration_ms,
+                    target_max_duration_ms=clip_run.target_max_duration_ms,
+                    max_candidates=clip_run.max_candidates,
+                ),
+                clip_run,
+            )
+
+        if job.job_type == "generate_publishing":
+            package_id = self._retry_detail_uuid(detail, "publishing_package_id")
+            package = await self._retry_related_record(
+                select(PublishingPackage).where(
+                    PublishingPackage.id == package_id,
+                    PublishingPackage.video_id == video.id,
+                    PublishingPackage.project_id == job.project_id,
+                    PublishingPackage.workspace_id == workspace_id,
+                ),
+                "publishing package",
+            )
+            mode = detail.get("mode", "full")
+            section_key = detail.get("section_key")
+            if not isinstance(mode, str) or mode not in {"full", "section"} or (
+                section_key is not None and not isinstance(section_key, str)
+            ):
+                raise ConflictError(
+                    code="retry_context_unavailable",
+                    message="The publishing retry options are invalid or unavailable.",
+                )
+            return (
+                GeneratePublishingJobPayload(
+                    job_id=job.id,
+                    publishing_package_id=package.id,
+                    clip_id=package.clip_id,
+                    video_id=video.id,
+                    project_id=job.project_id,
+                    workspace_id=workspace_id,
+                    transcript_id=package.transcript_id,
+                    analysis_id=package.analysis_id,
+                    mode=mode,
+                    section_key=section_key,
+                    video_purpose=package.video_purpose,
+                    target_platforms=list(package.target_platforms or []),
+                    tone=package.tone,
+                    audience=package.audience,
+                    overwrite_user_edits=detail.get("overwrite_user_edits") is True,
+                    use_heuristic_fallback=detail.get("use_heuristic_fallback") is True,
+                ),
+                package,
+            )
+
+        if job.job_type == "export_video":
+            export_job = await self._retry_related_record(
+                select(ExportJob).where(
+                    ExportJob.processing_job_id == job.id,
+                    ExportJob.workspace_id == workspace_id,
+                    ExportJob.project_id == job.project_id,
+                    ExportJob.video_id == video.id,
+                ),
+                "export job",
+            )
+            return (
+                RenderExportJobPayload(
+                    job_id=job.id,
+                    export_job_id=export_job.id,
+                    clip_id=export_job.clip_id,
+                    video_id=video.id,
+                    project_id=job.project_id,
+                    workspace_id=workspace_id,
+                ),
+                export_job,
+            )
+
+        if job.job_type == "style_coaching":
+            report_id = self._retry_detail_uuid(detail, "report_id")
+            report = await self._retry_related_record(
+                select(StyleCoachingReport).where(
+                    StyleCoachingReport.id == report_id,
+                    StyleCoachingReport.video_id == video.id,
+                    StyleCoachingReport.project_id == job.project_id,
+                    StyleCoachingReport.workspace_id == workspace_id,
+                ),
+                "style coaching report",
+            )
+            return (
+                GenerateStyleCoachingJobPayload(
+                    job_id=job.id,
+                    report_id=report.id,
+                    project_id=job.project_id,
+                    video_id=video.id,
+                    transcript_id=report.transcript_id,
+                    blueprint_id=report.blueprint_id,
+                    workspace_id=workspace_id,
+                    use_heuristic_fallback=detail.get("use_heuristic_fallback") is True,
+                ),
+                report,
+            )
+
+        raise ConflictError(
+            code="unsupported_job_type",
+            message=f"Processing job type {job.job_type!r} cannot be retried automatically.",
+        )
+
+    async def _retry_related_record(
+        self, statement: Select[tuple[RetryRecord]], label: str
+    ) -> RetryRecord:
+        result = await self._session.execute(statement)
+        record = result.scalar_one_or_none()
+        if record is None:
+            raise ConflictError(
+                code="retry_context_unavailable",
+                message=f"The {label} required to retry this job is unavailable.",
+            )
+        return record
+
+    @staticmethod
+    def _retry_detail_uuid(detail: dict[str, object], key: str) -> uuid.UUID:
+        value = detail.get(key)
+        try:
+            return uuid.UUID(str(value))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ConflictError(
+                code="retry_context_unavailable",
+                message=f"The {key} required to retry this job is unavailable.",
+            ) from exc
+
+    @staticmethod
+    def _set_retry_related_status(
+        record: object | None,
+        status: PipelineJobStatus,
+        *,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        if isinstance(record, Transcript):
+            record.status = status.value
+            record.error_code = error_code
+            record.error_message = error_message
+        elif isinstance(record, ContentAnalysis):
+            record.status = status.value
+            record.is_complete = False
+            record.error_code = error_code
+            record.error_message = error_message
+        elif isinstance(record, ClipRun):
+            record.status = status.value
+            record.error_code = error_code
+            record.error_message = error_message
+        elif isinstance(record, PublishingPackage):
+            record.status = status.value
+            record.error_code = error_code
+            record.error_message = error_message
+        elif isinstance(record, ExportJob):
+            record.status = (
+                ExportJobStatus.QUEUED.value
+                if status is PipelineJobStatus.QUEUED
+                else ExportJobStatus.FAILED.value
+            )
+            record.current_stage = status.value
+            record.error_code = error_code
+            record.error_message = error_message
+            if status is PipelineJobStatus.QUEUED:
+                record.progress_pct = 0
+                record.completed_at = None
+        elif isinstance(record, StyleCoachingReport):
+            record.status = (
+                StyleCoachingStatus.QUEUED.value
+                if status is PipelineJobStatus.QUEUED
+                else StyleCoachingStatus.FAILED.value
+            )
+            record.error_code = error_code
+
+    async def _dispatch_retry_payload(
+        self, payload: RetryJobPayload, *, queue_job_id: str
+    ) -> DispatchedJob:
+        if isinstance(payload, ProbeMetadataJobPayload):
+            return await self._dispatcher.enqueue_probe_metadata(
+                payload, queue_job_id=queue_job_id
+            )
+        if isinstance(payload, TranscribeAudioJobPayload):
+            return await self._dispatcher.enqueue_transcribe_video_audio(
+                payload, queue_job_id=queue_job_id
+            )
+        if isinstance(payload, AnalyzeContentJobPayload):
+            return await self._dispatcher.enqueue_analyze_content(
+                payload, queue_job_id=queue_job_id
+            )
+        if isinstance(payload, DiscoverClipsJobPayload):
+            return await self._dispatcher.enqueue_discover_clips(
+                payload, queue_job_id=queue_job_id
+            )
+        if isinstance(payload, GeneratePublishingJobPayload):
+            return await self._dispatcher.enqueue_generate_publishing(
+                payload, queue_job_id=queue_job_id
+            )
+        if isinstance(payload, RenderExportJobPayload):
+            return await self._dispatcher.enqueue_render_export(
+                payload, queue_job_id=queue_job_id
+            )
+        return await self._dispatcher.enqueue_generate_style_coaching(
+            payload, queue_job_id=queue_job_id
         )
 
     async def _require_owned_project(self, project_id: uuid.UUID) -> Project:

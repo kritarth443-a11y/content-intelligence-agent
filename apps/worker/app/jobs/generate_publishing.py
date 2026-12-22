@@ -417,7 +417,7 @@ async def generate_clip_publishing(
                     """
                     UPDATE processing_jobs
                     SET status = 'processing', stage = 'loading_clip_context', percent = 15,
-                        attempts = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
+                        attempt = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
                     WHERE id = :job_id
                     """
                 ),

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import uuid
 
 try:
@@ -15,6 +16,7 @@ except ImportError:
     HAS_ARQ = False
 
 from app.intelligence.providers import FakeLLMProvider, LLMError, LLMErrorCode
+from app.media.audio import AudioExtractionResult
 from app.media.ffprobe import ExtractedVideoMetadata
 from app.style_coach.engine import StyleCoachEngine, StyleCoachEngineConfig
 from app.style_coach.heuristic import build_heuristic_narrative_profile
@@ -30,6 +32,7 @@ from app.style_coach.schemas import (
     TranscriptSegmentInput,
     VideoStyleMetrics,
 )
+from app.transcription import FakeTranscriptionBackend, TranscriptSegmentData
 
 
 def _sample_metrics() -> VideoStyleMetrics:
@@ -286,7 +289,7 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
                 sessions.append(s)
                 return s
 
-            async def fake_probe(path, size):
+            async def fake_probe(path, *, timeout_seconds):
                 return ExtractedVideoMetadata(
                     duration_ms=30_000,
                     width=1080,
@@ -295,7 +298,7 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
                     aspect_ratio="9:16",
                     video_codec="h264",
                     audio_codec="aac",
-                    file_size_bytes=size,
+                    file_size_bytes=path.stat().st_size,
                     bitrate_kbps=800,
                     has_audio=True,
                     audio_channels=1,
@@ -304,15 +307,44 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
 
             secret_phrase = "unique copyrighted script line never to store in database"
 
-            async def fake_transcribe(path, meta):
-                return [
-                    TranscriptSegmentInput(
-                        id="r-1",
+            class RecordingBackend(FakeTranscriptionBackend):
+                request_was_confined = False
+
+                async def transcribe(self, request):
+                    self.request_was_confined = (
+                        request.project_id is None
+                        and request.video_id is None
+                        and request.allowed_root is not None
+                        and request.audio_path.is_relative_to(request.allowed_root)
+                        and request.audio_path.is_file()
+                    )
+                    return await super().transcribe(request)
+
+            backend = RecordingBackend(
+                segments=(
+                    TranscriptSegmentData(
+                        segment_index=0,
                         start_ms=0,
                         end_ms=4000,
                         text=secret_phrase,
-                    )
-                ]
+                    ),
+                ),
+                require_existing_file=True,
+            )
+
+            async def fake_audio_extract(source_path, output_path, metadata, *, config):
+                output_path.write_bytes(b"fake wav")
+                return AudioExtractionResult(
+                    produced=True,
+                    local_path=output_path,
+                    storage_key=None,
+                    mime_type="audio/wav",
+                    file_size_bytes=output_path.stat().st_size,
+                    sha256=None,
+                    duration_ms=metadata.duration_ms,
+                    sample_rate_hz=16000,
+                    channels=1,
+                )
 
             async def fake_metrics(path, meta, segs):
                 return _sample_metrics(), []
@@ -320,21 +352,28 @@ class Phase115WorkerJobIntegrationTests(unittest.TestCase):
             ctx = {
                 "db_session_factory": session_factory,
                 "storage_root": str(storage_root),
-                "probe_runner": fake_probe,
-                "ephemeral_transcriber": fake_transcribe,
+                "transcription_backend_instance": backend,
                 "metrics_extractor": fake_metrics,
                 "env": "test",
             }
-            out = asyncio.run(
-                extract_style_blueprint(
-                    ctx,
-                    {
-                        "blueprint_id": str(bp_id),
-                        "workspace_id": str(ws_id),
-                        "use_heuristic_fallback": True,
-                    },
+            with patch(
+                "app.jobs.extract_style_blueprint.run_ffprobe",
+                side_effect=fake_probe,
+            ), patch(
+                "app.jobs.extract_style_blueprint.extract_audio_track",
+                side_effect=fake_audio_extract,
+            ):
+                out = asyncio.run(
+                    extract_style_blueprint(
+                        ctx,
+                        {
+                            "blueprint_id": str(bp_id),
+                            "workspace_id": str(ws_id),
+                            "use_heuristic_fallback": True,
+                        },
+                    )
                 )
-            )
+            self.assertTrue(backend.request_was_confined)
             self.assertEqual(out["status"], "ready")
             self.assertTrue(out["auto_deleted_sources"])
             # Raw reference file deleted from storage

@@ -231,7 +231,6 @@ async def extract_style_blueprint(
                 else:
                     metadata = await run_ffprobe(
                         source_path,
-                        file_size_bytes=int(ref["file_size_bytes"]),
                         timeout_seconds=ffprobe_timeout,
                     )
 
@@ -248,7 +247,7 @@ async def extract_style_blueprint(
                     if "ephemeral_transcriber" in ctx:
                         segments = list(await ctx["ephemeral_transcriber"](source_path, metadata))
                     else:
-                        audio_out = ws.path_for("ref_audio.wav")
+                        audio_out = ws.artifacts_dir / "ref_audio.wav"
                         audio_res = await extract_audio_track(
                             source_path,
                             audio_out,
@@ -260,8 +259,10 @@ async def extract_style_blueprint(
                             try:
                                 tr_res = await backend.transcribe(
                                     TranscriptionRequest(
+                                        project_id=None,
+                                        video_id=None,
                                         audio_path=audio_res.local_path,
-                                        audio_duration_ms=audio_res.duration_ms,
+                                        allowed_root=ws.root,
                                         vad_filter=bool(ctx.get("transcription_vad_filter", True)),
                                         timeout_seconds=transcribe_timeout,
                                     )

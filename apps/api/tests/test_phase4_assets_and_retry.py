@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import importlib.util
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 import uuid
 
 from app.api.v1.schemas import (
@@ -244,6 +244,143 @@ class UploadRetrySafeguardTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ConflictError) as ctx:
                 await service.retry_job(job.id, force=False)
         self.assertEqual(ctx.exception.code, "non_retryable_job_error")
+
+    async def test_retry_job_dispatches_clip_discovery_with_fresh_arq_id(self) -> None:
+        from app.core.config import Settings
+        from app.domain.jobs import DiscoverClipsJobPayload
+        from app.infrastructure.db.models import ClipRun
+        from app.services.upload_service import UploadService
+
+        now = datetime.now(timezone.utc)
+        job_id = uuid.uuid4()
+        video_id = uuid.uuid4()
+        project_id = uuid.uuid4()
+        workspace_id = uuid.uuid4()
+        clip_run_id = uuid.uuid4()
+        transcript_id = uuid.uuid4()
+        analysis_id = uuid.uuid4()
+        job = SimpleNamespace(
+            id=job_id,
+            project_id=project_id,
+            video_id=video_id,
+            job_type="discover_clips",
+            arq_job_id=str(job_id),
+            status="failed",
+            stage="failed",
+            percent=55,
+            attempt=2,
+            max_attempts=3,
+            error_code="transient_provider_error",
+            error_detail="provider temporarily unavailable",
+            error_message="provider temporarily unavailable",
+            started_at=now,
+            completed_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+        video = SimpleNamespace(
+            id=video_id,
+            project_id=project_id,
+            storage_key="videos/project/video/source.mp4",
+            status="completed",
+            error_message=None,
+        )
+        clip_run = ClipRun(
+            id=clip_run_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            video_id=video_id,
+            transcript_id=transcript_id,
+            analysis_id=analysis_id,
+            target_min_duration_ms=5000,
+            target_max_duration_ms=15000,
+            max_candidates=7,
+            status="failed",
+            error_code="transient_provider_error",
+            error_message="provider temporarily unavailable",
+        )
+        project = SimpleNamespace(id=project_id, workspace_id=workspace_id)
+        session = AsyncMock()
+        session.add = Mock()
+        session.execute = AsyncMock(
+            side_effect=[
+                _FakeScalarResult([], single=project),
+                _FakeScalarResult(
+                    [
+                        {
+                            "clip_run_id": str(clip_run_id),
+                            "transcript_id": str(transcript_id),
+                            "analysis_id": str(analysis_id),
+                        }
+                    ]
+                ),
+                _FakeScalarResult([], single=clip_run),
+                _FakeScalarResult([]),
+            ]
+        )
+        dispatcher = AsyncMock()
+        dispatcher.enqueue_discover_clips.return_value = SimpleNamespace(
+            job_id=f"{job_id}-attempt-3"
+        )
+        service = UploadService(
+            session,
+            AsyncMock(spec=StorageBackend),
+            dispatcher,
+            Settings(env="test"),
+        )
+
+        with (
+            patch.object(service, "_require_owned_job", new=AsyncMock(return_value=job)),
+            patch.object(service, "_require_owned_video", new=AsyncMock(return_value=video)),
+        ):
+            response = await service.retry_job(job_id)
+
+        dispatcher.enqueue_discover_clips.assert_awaited_once()
+        dispatcher.enqueue_probe_metadata.assert_not_awaited()
+        payload = dispatcher.enqueue_discover_clips.await_args.args[0]
+        self.assertIsInstance(payload, DiscoverClipsJobPayload)
+        self.assertEqual(payload.clip_run_id, clip_run_id)
+        self.assertEqual(payload.target_min_duration_ms, 5000)
+        self.assertEqual(payload.target_max_duration_ms, 15000)
+        self.assertEqual(payload.max_candidates, 7)
+        self.assertEqual(
+            dispatcher.enqueue_discover_clips.await_args.kwargs["queue_job_id"],
+            f"{job_id}-attempt-3",
+        )
+        self.assertEqual(response.status, PipelineJobStatus.QUEUED)
+        self.assertEqual(job.attempt, 3)
+        self.assertEqual(clip_run.status, "queued")
+        self.assertIsNone(clip_run.error_code)
+        self.assertEqual(video.status, "completed")
+
+    async def test_arq_dispatcher_uses_retry_specific_custom_job_id(self) -> None:
+        from app.domain.jobs import DiscoverClipsJobPayload
+        from app.infrastructure.queue.arq_client import ArqJobDispatcher
+
+        payload = DiscoverClipsJobPayload(
+            job_id=uuid.uuid4(),
+            clip_run_id=uuid.uuid4(),
+            transcript_id=uuid.uuid4(),
+            video_id=uuid.uuid4(),
+            project_id=uuid.uuid4(),
+            workspace_id=uuid.uuid4(),
+        )
+        retry_queue_id = f"{payload.job_id}-attempt-2"
+        pool = AsyncMock()
+        pool.enqueue_job.return_value = SimpleNamespace(job_id=retry_queue_id)
+        queue_manager = SimpleNamespace(get_pool=AsyncMock(return_value=pool))
+        dispatcher = ArqJobDispatcher(queue_manager)
+
+        dispatched = await dispatcher.enqueue_discover_clips(
+            payload, queue_job_id=retry_queue_id
+        )
+
+        pool.enqueue_job.assert_awaited_once_with(
+            "discover_video_clips",
+            payload.model_dump(mode="json"),
+            _job_id=retry_queue_id,
+        )
+        self.assertEqual(dispatched.job_id, retry_queue_id)
 
 
 if __name__ == "__main__":

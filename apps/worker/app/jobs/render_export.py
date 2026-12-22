@@ -465,7 +465,7 @@ async def render_video_export(ctx: dict[str, Any], raw_payload: dict[str, Any]) 
                     """
                     UPDATE processing_jobs
                     SET status = 'processing', stage = 'preparing_assets', percent = 5,
-                        attempts = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
+                        attempt = :attempts, started_at = COALESCE(started_at, :now), updated_at = :now
                     WHERE id = :job_id
                     """
                 ),
