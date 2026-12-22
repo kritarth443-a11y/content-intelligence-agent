@@ -4,6 +4,17 @@ Track active technical blockers, host environment constraints, and deferred risk
 
 ---
 
+## 2026-12-22 Cloud E2E Findings
+
+1. **Clip ARQ live completion is unconfirmed**
+   - Live clip discovery reached `ranking_dedup`, then worker completion failed due to a missing `processing_jobs.error_message` column. The migration/model were synchronized and the live job was retried, but the retried job remained queued for the poll window and did not complete.
+
+2. **External-provider and production-only checks remain pending**
+   - Live faster-whisper, Gemini/OpenAI, SMTP, OAuth, Stripe/Razorpay, R2/S3, ClamAV, Sentry, production hosting, load testing, and penetration testing require credentials or infrastructure not available in this verification environment.
+
+3. **Prettier format check**
+   - `npm run format:check` reports 33 pre-existing frontend files not conforming to repository Prettier settings. This did not fail tsc, lint, Vitest, or Next build and was not bulk-reformatted as an unrelated style change.
+
 ## Active Environment Limitations (Audited 2026-12-16)
 
 1. **Docker Desktop & WSL2 Not Installed**
