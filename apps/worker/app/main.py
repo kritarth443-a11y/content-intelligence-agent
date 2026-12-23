@@ -144,5 +144,6 @@ class WorkerSettings:
     redis_settings = _config.to_redis_settings()
     max_tries = _config.arq_max_tries
     job_timeout = _config.arq_job_timeout_seconds
+    poll_delay = _config.arq_poll_delay_seconds
     on_startup = on_startup
     on_shutdown = on_shutdown

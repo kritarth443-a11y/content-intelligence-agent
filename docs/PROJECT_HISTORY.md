@@ -2,7 +2,7 @@
 
 > **Living Document Contract:** This file is the single compact source of truth for everything built, changed, fixed, and verified from inception (`2026-12-15` / baseline commit `48a34de`) to present. **Every future feature, bugfix, migration, or phase change MUST append a compact entry under `## Ongoing Changelog` (via `AGENTS.md` rule and/or `python scripts/update_project_history.py --from-git` / `--append "..."`).**
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-24
 **Pre-E2E Baseline Commit:** `de7c923` (`main` -> `origin/main`)
 **Repository:** `kritarth443-a11y/content-intelligence-agent`  
 **Preserved Pre-Project Artifacts:** Root `main.py` (`SHA256: 676344AC81093A3FD0F4448EAF8ABBB3699BAF6331DAFF5DA3DFC3E8D5B865CB`) and `venv/` (Python `3.14.4`).
@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-24** | **Staging Readiness:** Added INSTALL_WHISPER build arg & non-root WHISPER_CACHE_DIR to worker.prod.Dockerfile, configurable ARQ_POLL_DELAY_SECONDS wired into WorkerSettings.poll_delay, env-driven LLM_MODEL_ID/LLM_MODEL resolution in GeminiHTTPProvider, updated .env.prod.example & tests, and added docs/STAGING_QUICKSTART.md.
 - **2026-12-22 | Live E2E & Runtime Fixes:** Corrected typed non-media retry payload dispatch and attempt-specific ARQ IDs; repaired live Style Coach ffprobe/audio/transcription/tenant-guard call mismatches and FFmpeg 7 `lavfi.scd.time` parsing. Verified live Phases 7–9 and 11.5, including 720x1280 H.264/AAC export with six passing quality checks and 206 Range, real `scdet`/`silencedetect`/`ebur128`, reference auto-delete, deterministic `98.20` coaching, template persistence, and successful attempt-2 retry of a failed local job. Formatted 33 web files; API 126 passed/1 skipped, worker 104 passed, web 110 passed plus typecheck/build/format; lint passed with four warnings. Phase 11 remains NOT IMPLEMENTED.
 - **2026-12-22** | **Update:** 2026-12-22 — Cloud E2E verification: Docker/PostgreSQL/Redis/FFmpeg stack booted; 224 Python AST checks, API 123-pass/1-skip, worker 103-pass, frontend 110 Vitest-pass, migration round-trip and PG dump/restore passed. Fixed Alembic 32-char revision/Phase10 timezone migrations, live auth audit/session FK ordering, job-event tenant isolation, processing_jobs error-message schema mismatch, and dev ops-token Compose propagation. Live media/transcription/intelligence/auth/cross-tenant smoke passed; clip live completion remained blocked/queued and external production providers remain pending.
 - **2026-12-22** | **CI Fix #7:** Removed global ALLOW_MOCK_PROVIDERS=true from backend-api CI pytest step; fixed final worker test (MediaProcessingError), test_phase5_transcript_routes (get_current_tenant override), test_upload_stream_and_duplicate (WHERE clause sha256 check), publishing.test.tsx (/clips/status mock shape), and step-3d-pages.test.tsx poll race.

@@ -25,3 +25,15 @@ def test_worker_settings_registers_ping_job() -> None:
     assert "ping_job" in func_names
     assert WorkerSettings.max_tries >= 1
     assert WorkerSettings.job_timeout >= 5
+    assert WorkerSettings.poll_delay >= 0.2
+
+
+def test_worker_config_arq_poll_delay_validation() -> None:
+    default_cfg = WorkerConfig(env="test")
+    assert default_cfg.arq_poll_delay_seconds == 1.0
+
+    custom_cfg = WorkerConfig(env="test", arq_poll_delay_seconds=2.5)
+    assert custom_cfg.arq_poll_delay_seconds == 2.5
+
+    with pytest.raises(ValidationError):
+        WorkerConfig(env="test", arq_poll_delay_seconds=0.1)

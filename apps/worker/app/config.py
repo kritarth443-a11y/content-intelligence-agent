@@ -27,6 +27,7 @@ class WorkerConfig(BaseSettings):
     storage_root: str = Field(default="./storage", min_length=1)
     arq_max_tries: int = Field(default=3, ge=1, le=10)
     arq_job_timeout_seconds: int = Field(default=600, ge=5, le=3600)
+    arq_poll_delay_seconds: float = Field(default=1.0, ge=0.2, le=30.0)
     ffprobe_timeout_seconds: float = Field(default=30.0, gt=1.0, le=300.0)
     ffmpeg_timeout_seconds: float = Field(default=120.0, gt=1.0, le=3600.0)
     min_free_disk_mb: int = Field(default=256, ge=0)

@@ -186,6 +186,27 @@ class Phase12WorkerReliabilityTests(unittest.IsolatedAsyncioTestCase):
         await hb.stop()
         self.assertNotIn(hb.redis_key, redis.kv)
 
+    def test_gemini_provider_env_model_resolution(self) -> None:
+        from unittest.mock import patch
+        from app.intelligence.providers import GeminiHTTPProvider
+
+        with patch.dict(
+            "os.environ",
+            {"GEMINI_API_KEY": "test-key-not-real", "LLM_MODEL_ID": "gemini-2.5-pro"},
+            clear=False,
+        ):
+            p1 = GeminiHTTPProvider()
+            self.assertEqual(p1.model_name, "gemini-2.5-pro")
+
+        with patch.dict(
+            "os.environ",
+            {"GEMINI_API_KEY": "test-key-not-real", "LLM_MODEL": "gemini-2.5-flash-lite"},
+            clear=False,
+        ):
+            with patch("os.getenv", side_effect=lambda k, d=None: {"GEMINI_API_KEY": "test-key-not-real", "LLM_MODEL": "gemini-2.5-flash-lite"}.get(k, d)):
+                p2 = GeminiHTTPProvider()
+                self.assertEqual(p2.model_name, "gemini-2.5-flash-lite")
+
 
 if __name__ == "__main__":
     unittest.main()

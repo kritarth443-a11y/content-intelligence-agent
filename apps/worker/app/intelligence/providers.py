@@ -415,18 +415,25 @@ class GeminiHTTPProvider(LLMProvider):
         self,
         *,
         api_key: str | None = None,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str | None = None,
         base_url: str = "https://generativelanguage.googleapis.com",
     ) -> None:
         raw_key = api_key if api_key is not None else (os.getenv("GEMINI_API_KEY") or "")
         resolved_key = raw_key.strip()
         if not resolved_key:
             raise LLMConfigurationError("GEMINI_API_KEY is required for GeminiHTTPProvider.")
+        resolved_model = (
+            model_name
+            if model_name is not None
+            else (os.getenv("LLM_MODEL_ID") or os.getenv("LLM_MODEL") or "gemini-2.5-flash")
+        ).strip()
+        if not resolved_model:
+            raise LLMConfigurationError("Gemini model name must not be empty.")
         parsed = urllib_parse.urlparse(base_url)
         if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
             raise LLMConfigurationError("Gemini base_url must use HTTPS.")
         self._api_key = resolved_key
-        self.model_name = model_name
+        self.model_name = resolved_model
         self._base_url = base_url.rstrip("/")
 
     async def generate_raw(self, request: LLMRequest) -> tuple[str, LLMUsageTelemetry]:
