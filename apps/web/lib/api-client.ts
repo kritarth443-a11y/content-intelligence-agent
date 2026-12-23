@@ -3290,3 +3290,33 @@ export async function triageFeedback(
     signal,
   });
 }
+
+export interface ApiPresignDirectUploadResponse {
+  upload_id: string;
+  video_id: string;
+  upload_mode: "direct_r2_presigned";
+  presigned_url: string;
+  expires_at: string;
+  required_headers: Record<string, string>;
+}
+
+export async function presignDirectUpload(
+  projectId: string,
+  payload: { filename: string; content_type?: string | null; file_size_bytes?: number | null },
+  signal?: AbortSignal,
+): Promise<ApiPresignDirectUploadResponse> {
+  return requestJson<ApiPresignDirectUploadResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/uploads/presign-direct`,
+    { method: "POST", body: JSON.stringify(payload), signal },
+  );
+}
+
+export async function completeDirectUpload(
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<{ upload_id: string; video_id: string; status: string }> {
+  return requestJson<{ upload_id: string; video_id: string; status: string }>(
+    `/api/v1/uploads/${encodeURIComponent(uploadId)}/complete-direct`,
+    { method: "POST", signal },
+  );
+}

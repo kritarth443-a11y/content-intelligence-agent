@@ -24,6 +24,7 @@
 | **11** | Performance Analytics | **NOT IMPLEMENTED** | — | — | Intentionally excluded from this work; no fabricated virality guarantees |
 | **11.5** | Creator Style Blueprints & Editing Coach | **IMPLEMENTED** | **PASS** (`test_phase11_5_models` + `test_style_coach_api` + `test_style_coach_core` + `test_style_coach_pipeline`; 104 worker tests) | **PASS (LIVE/REAL FFMPEG)** | Real `scdet`/`silencedetect`/`ebur128` metrics were persisted; false attestation returned 422; raw reference was physically auto-deleted; deterministic coaching score/actions matched on repeat; Phase 9 template persisted |
 | **12** | Production Readiness | **IMPLEMENTED** | **PASS** (`test_prod_security_and_cost` + `test_phase12_ops_and_cost_api` + `test_phase12_worker_reliability`; API 126 passed/1 skipped, worker 104 passed) | **PARTIAL LIVE** | Docker stack/health/restart, PostgreSQL dump/restore, OPS metrics 401/200, deep health, and frontend format/type/lint/test/build passed; managed cloud services, deployment, load test, and pentest remain pending |
+| **13** | India-First v1.1 Differentiation | **IMPLEMENTED** | **PASS** (offline `unittest` + AST + Alembic `0001 -> 0011` chain; JS CI `DEFERRED` on host without `node_modules`) | **LIVE API, R2, INDIC FONT RENDER & JS CI PENDING** | Alembic `0011`, `SarvamSTTBackend`/`GeminiTranscribeBackend`, Hinglish normalizer, Noto Indic fonts + 2 presets, Education Mode boundary/prompts, direct-to-R2 presign (`501` local fallback), `script=romanized` SRT, INR Decimal conversion, and `apps/web` Phase 13 controls/tests |
 
 ---
 
