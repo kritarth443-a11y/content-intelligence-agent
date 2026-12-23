@@ -7,6 +7,7 @@ from app.transcription.base import TranscriptionBackend
 from app.transcription.exceptions import TranscriptionError, TranscriptionErrorCode
 from app.transcription.fake import FakeTranscriptionBackend
 from app.transcription.faster_whisper_adapter import FasterWhisperBackend, FasterWhisperConfig
+from app.transcription.india_stt import GeminiTranscribeBackend, SarvamSTTBackend
 
 BackendBuilder = Callable[..., TranscriptionBackend]
 
@@ -39,8 +40,26 @@ def _build_fake(**kwargs: Any) -> TranscriptionBackend:
     )
 
 
+def _build_sarvam(**kwargs: Any) -> TranscriptionBackend:
+    return SarvamSTTBackend(
+        api_key=kwargs.get("api_key"),
+        model_name=kwargs.get("model_name"),
+        base_url=str(kwargs.get("base_url", "https://api.sarvam.ai")),
+    )
+
+
+def _build_gemini(**kwargs: Any) -> TranscriptionBackend:
+    return GeminiTranscribeBackend(
+        api_key=kwargs.get("api_key"),
+        model_name=kwargs.get("model_name"),
+        base_url=str(kwargs.get("base_url", "https://generativelanguage.googleapis.com")),
+    )
+
+
 _REGISTRY: dict[str, BackendBuilder] = {
     "faster_whisper": _build_faster_whisper,
+    "sarvam": _build_sarvam,
+    "gemini": _build_gemini,
     "fake": _build_fake,
     "mock": _build_fake,
 }

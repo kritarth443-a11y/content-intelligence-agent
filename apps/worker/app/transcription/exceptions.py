@@ -5,6 +5,7 @@ class TranscriptionErrorCode:
     """Canonical error codes emitted by transcription adapters and factories."""
 
     MISSING_DEPENDENCY = "missing_transcription_dependency"
+    MISSING_CONFIGURATION = "missing_transcription_configuration"
     AUDIO_INPUT_INVALID = "audio_input_invalid"
     EMPTY_SPEECH = "empty_speech_detected"
     TRANSCRIPTION_TIMEOUT = "transcription_timeout"
@@ -37,6 +38,13 @@ class MissingDependencyError(TranscriptionError):
         message: str = "Optional dependency 'faster-whisper' is not installed in this environment.",
     ) -> None:
         super().__init__(TranscriptionErrorCode.MISSING_DEPENDENCY, message, retryable=False)
+
+
+class MissingConfigurationError(TranscriptionError):
+    """Permanent failure raised when required provider credentials/config are missing."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(TranscriptionErrorCode.MISSING_CONFIGURATION, message, retryable=False)
 
 
 class AudioInputError(TranscriptionError):

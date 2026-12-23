@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-24** | **Phase 13A:** Added Alembic 0011 Phase 13 migration, SarvamSTTBackend & GeminiTranscribeBackend stdlib adapters, Hinglish normalizer/transliteration validator, Indic Noto fonts & system presets, and worker Dockerfile font packages.
 - **2026-12-24** | **India-First Competitive Audit & Strategy:** Added docs/INDIA_FIRST_PRODUCT_STRATEGY.md, docs/COMPETITIVE_ANALYSIS.md, and docs/INDIAN_LANGUAGE_EVALUATION.md (audit-only, zero code/schema changes).
 - **2026-12-24** | **Staging Readiness Ponytail Review:** Mounted persistent whisper_cache volume at /var/cache/whisper for worker-media in docker-compose.prod.yml and added upper-bound (>30.0s) ARQ_POLL_DELAY_SECONDS validation test in test_worker_config.py; verified f7a5e85 staging updates under Ponytail review.
 - **2026-12-24** | **Ponytail Agent Skills & Rules:** Installed upstream Ponytail skills (ponytail, ponytail-audit, ponytail-debt, ponytail-gain, ponytail-help, ponytail-review, ponytail-task-to-pr) into .agents/skills/ and .agents/rules/ponytail.md without modifying AGENTS.md, existing skills, or main.py.

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 import re
+import unicodedata
 
 from app.editing.schemas import (
     AspectRatio,
@@ -25,9 +26,35 @@ class SourceTranscriptCueInput:
     speaker: str | None = None
 
 
+_INDIC_FONT_RANGES: tuple[tuple[int, int, str], ...] = (
+    (0x0900, 0x097F, "Noto Sans Devanagari"),
+    (0x0980, 0x09FF, "Noto Sans Bengali"),
+    (0x0A80, 0x0AFF, "Noto Sans Gujarati"),
+    (0x0B80, 0x0BFF, "Noto Sans Tamil"),
+    (0x0C00, 0x0C7F, "Noto Sans Telugu"),
+    (0x0C80, 0x0CFF, "Noto Sans Kannada"),
+    (0x0D00, 0x0D7F, "Noto Sans Malayalam"),
+)
+_INDIC_FONT_NAMES: frozenset[str] = frozenset(font for _, _, font in _INDIC_FONT_RANGES)
+
+
+def detect_indic_font_family(texts: Sequence[str], *, preferred_font: str) -> str:
+    """Select an allowlisted Noto Indic font automatically when Indic Unicode codepoints appear."""
+    if preferred_font in _INDIC_FONT_NAMES:
+        return preferred_font
+    for text in texts:
+        for ch in text:
+            cp = ord(ch)
+            for low, high, font in _INDIC_FONT_RANGES:
+                if low <= cp <= high:
+                    return font
+    return preferred_font
+
+
 def sanitize_subtitle_cue_text(text: str) -> str:
-    """Strip control characters, backslashes, and ASS override braces from editable cue text."""
-    cleaned = _CONTROL_CHAR_RE.sub(" ", text)
+    """Normalize Indic Unicode (NFC) and strip control chars/ASS override braces from cue text."""
+    cleaned = unicodedata.normalize("NFC", text)
+    cleaned = _CONTROL_CHAR_RE.sub(" ", cleaned)
     cleaned = _ASS_OVERRIDE_BLOCK_RE.sub(" ", cleaned)
     cleaned = cleaned.replace("{", "(").replace("}", ")").replace("\\", " ")
     return " ".join(cleaned.strip().split())
@@ -218,6 +245,10 @@ def serialize_cues_to_ass(
     back = hex_to_ass_color(style.back_color, alpha=128)
     bold_flag = -1 if style.bold else 0
     ass_align = _map_ass_alignment(style.alignment)
+    effective_font = detect_indic_font_family(
+        [c.text for c in cues],
+        preferred_font=style.font_family,
+    )
 
     header = [
         "[Script Info]",
@@ -231,7 +262,7 @@ def serialize_cues_to_ass(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,{style.font_family},{style.font_size},{primary},{primary},{outline},{back},"
+        f"Style: Default,{effective_font},{style.font_size},{primary},{primary},{outline},{back},"
         f"{bold_flag},0,0,0,100,100,0,0,1,{style.outline_width},{style.shadow},{ass_align},48,48,{style.margin_v},1",
         "",
         "[Events]",
