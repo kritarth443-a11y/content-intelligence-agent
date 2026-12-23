@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-24** | **Phase 13B:** Added Education Creator Mode boundary guard & prompt block, apps/api/app/domain/india.py (INR Decimal conversion, resumable upload offset parser, API-side SRT serializer), direct-to-R2 presign/complete endpoints (501 fallback on local), script=romanized SRT export, and ORM model sync for Alembic 0011.
 - **2026-12-24** | **Phase 13A:** Added Alembic 0011 Phase 13 migration, SarvamSTTBackend & GeminiTranscribeBackend stdlib adapters, Hinglish normalizer/transliteration validator, Indic Noto fonts & system presets, and worker Dockerfile font packages.
 - **2026-12-24** | **India-First Competitive Audit & Strategy:** Added docs/INDIA_FIRST_PRODUCT_STRATEGY.md, docs/COMPETITIVE_ANALYSIS.md, and docs/INDIAN_LANGUAGE_EVALUATION.md (audit-only, zero code/schema changes).
 - **2026-12-24** | **Staging Readiness Ponytail Review:** Mounted persistent whisper_cache volume at /var/cache/whisper for worker-media in docker-compose.prod.yml and added upper-bound (>30.0s) ARQ_POLL_DELAY_SECONDS validation test in test_worker_config.py; verified f7a5e85 staging updates under Ponytail review.

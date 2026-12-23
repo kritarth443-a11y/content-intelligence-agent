@@ -11,6 +11,10 @@ _WEAK_OPENER_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _TERMINAL_PUNCT_RE = re.compile(r"[.!?…][\"')\]]*$")
+_EDU_CONTINUATION_RE = re.compile(
+    r"\b(?:step\s*\d+|therefore|hence\s+proved|formula|for\s+example|matlab|toh\s+basically|isliye|solve\s+karte\s+hain)\b",
+    flags=re.IGNORECASE,
+)
 
 
 def _clean_text(text: str) -> str:
@@ -71,6 +75,7 @@ def refine_candidate_boundaries(
     *,
     duration_ms: int,
     target_max_ms: int = 60_000,
+    creator_mode: str = "general",
 ) -> ClipBoundaryProposal:
     """Snap a raw seed to sentence-safe transcript bounds and flag dangling edges."""
     ordered = sorted(segments, key=lambda item: (item.segment_index, item.start_ms))
@@ -136,6 +141,30 @@ def refine_candidate_boundaries(
         expanded_span = next_seg.end_ms - ordered[start_idx].start_ms
         if last_text and not _TERMINAL_PUNCT_RE.search(last_text) and gap_ms <= 2_000 and expanded_span <= max_allowed_span:
             end_idx += 1
+
+    # Education Mode: keep derivation / formula / Hinglish concept setup-to-payoff spans intact.
+    if creator_mode == "education":
+        edu_active = any(_EDU_CONTINUATION_RE.search(_clean_text(s.text)) for s in ordered[start_idx : end_idx + 1])
+        if edu_active:
+            for _ in range(3):
+                if end_idx + 1 >= len(ordered):
+                    break
+                cur_text = _clean_text(ordered[end_idx].text)
+                next_seg = ordered[end_idx + 1]
+                next_text = _clean_text(next_seg.text)
+                expanded_span = next_seg.end_ms - ordered[start_idx].start_ms
+                needs_follow = bool(_EDU_CONTINUATION_RE.search(next_text)) or (
+                    bool(cur_text) and not _TERMINAL_PUNCT_RE.search(cur_text)
+                )
+                if needs_follow and expanded_span <= max_allowed_span:
+                    end_idx += 1
+                elif needs_follow:
+                    warnings.append(
+                        "Education boundary warning: derivation/explanation may continue past target max duration; review clip end."
+                    )
+                    break
+                else:
+                    break
 
     # Re-check residual boundary risks after snapping
     first_seg = ordered[start_idx]

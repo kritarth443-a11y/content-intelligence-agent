@@ -191,14 +191,26 @@ async def reset_clip_subtitles(
 )
 async def download_clip_subtitles_srt(
     clip_id: uuid.UUID,
+    script: str = Query(default="native", pattern=r"^(native|romanized)$"),
     _tenant: TenantContext = Depends(require_permission(Permission.EXPORT_READ)),
     service: ExportService = Depends(get_export_service),
 ) -> Response:
     content, filename = await service.export_clip_srt(clip_id)
+    if script == "romanized":
+        track = await service.get_subtitle_track(clip_id)
+        romanized = getattr(track, "romanized_cues", None)
+        if romanized:
+            from app.domain.india import format_subtitle_cues_to_srt
+
+            content = format_subtitle_cues_to_srt(romanized)
+            filename = filename.replace(".srt", ".romanized.srt")
     return Response(
         content=content.encode("utf-8"),
         media_type="application/x-subrip; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

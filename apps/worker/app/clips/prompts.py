@@ -40,6 +40,7 @@ def build_clip_scoring_prompt(
     *,
     target_min_ms: int,
     target_max_ms: int,
+    creator_mode: str = "general",
 ) -> tuple[str, str]:
     """Build delimiter-isolated system and user prompts for batch clip rubric evaluation."""
     schema_json = json.dumps(get_clip_evaluation_json_schema(), ensure_ascii=True)
@@ -59,7 +60,15 @@ def build_clip_scoring_prompt(
         )
 
     joined_blocks = "\n---\n".join(candidate_blocks)
-    system_prompt = f"{_CLIP_SYSTEM_RULES}\nTarget Schema:\n{schema_json}"
+    edu_block = (
+        "\nEDUCATION CREATOR MODE:\n"
+        "- Preserve definitions, formulas, derivations, and exam-relevant takeaways intact.\n"
+        "- Penalize cuts that end mid-step or strip setup before the answer.\n"
+        "- Keep title_hint revision-friendly and factual; zero clickbait or virality claims.\n"
+        if creator_mode == "education"
+        else ""
+    )
+    system_prompt = f"{_CLIP_SYSTEM_RULES}{edu_block}\nTarget Schema:\n{schema_json}"
     user_prompt = (
         f"Evaluate these {len(proposals)} short-form clip candidates. "
         f"Creator target duration window is {target_min_ms}ms to {target_max_ms}ms "

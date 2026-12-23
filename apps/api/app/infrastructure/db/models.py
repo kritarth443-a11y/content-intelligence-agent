@@ -194,6 +194,7 @@ class Project(Base):
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    creator_mode: Mapped[str] = mapped_column(String(32), default="general", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
@@ -240,6 +241,8 @@ class Video(Base):
     status: Mapped[str] = mapped_column(
         String(32), default=VideoStatus.UPLOADED.value, nullable=False
     )
+    upload_mode: Mapped[str] = mapped_column(String(32), default="api_stream", nullable=False)
+    upload_part_etags: Mapped[list[dict[str, object]] | None] = mapped_column(JSON, nullable=True)
     storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -413,6 +416,8 @@ class Transcript(Base):
     provider: Mapped[str] = mapped_column(String(64), default="faster_whisper", nullable=False)
     model_name: Mapped[str] = mapped_column(String(64), default="base", nullable=False)
     language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    language_mode: Mapped[str] = mapped_column(String(32), default="auto", nullable=False)
+    script_style: Mapped[str] = mapped_column(String(24), default="native", nullable=False)
     language_probability: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(
         String(32), default=TranscriptStatus.QUEUED.value, nullable=False
@@ -1077,6 +1082,8 @@ class SubtitleTrack(Base):
         UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="SET NULL"), nullable=True
     )
     cues: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list, nullable=False)
+    romanized_cues: Mapped[list[dict[str, object]] | None] = mapped_column(JSON, nullable=True)
+    script_style: Mapped[str] = mapped_column(String(24), default="native", nullable=False)
     original_cues_snapshot: Mapped[list[dict[str, object]]] = mapped_column(
         JSON, default=list, nullable=False
     )
@@ -1771,6 +1778,10 @@ class WorkspaceCostPolicy(Base):
     max_concurrent_jobs: Mapped[int | None] = mapped_column(Integer, nullable=True)
     enforce_hard_caps: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     alert_threshold_pct: Mapped[int] = mapped_column(Integer, default=80, nullable=False)
+    display_currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
+    fx_rate_inr_per_usd: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("84.0000"), nullable=False
+    )
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
