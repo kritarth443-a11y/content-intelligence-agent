@@ -37,3 +37,6 @@ def test_worker_config_arq_poll_delay_validation() -> None:
 
     with pytest.raises(ValidationError):
         WorkerConfig(env="test", arq_poll_delay_seconds=0.1)
+
+    with pytest.raises(ValidationError):
+        WorkerConfig(env="test", arq_poll_delay_seconds=30.1)

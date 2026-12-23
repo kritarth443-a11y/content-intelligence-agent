@@ -60,6 +60,8 @@ services:
       WORKER_PROFILE: media
       FFMPEG_THREADS: ${FFMPEG_THREADS:-2}
       WORKER_CONCURRENCY_MAX_PER_WORKSPACE: ${WORKER_MEDIA_CONCURRENCY:-2}
+    volumes:
+      - whisper_cache:/var/cache/whisper
     logging: *default-logging
     deploy:
       resources:
@@ -111,3 +113,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  whisper_cache:
