@@ -62,6 +62,7 @@
 ## 4. Ongoing Changelog (Auto-Appended)
 
 <!-- PROJECT_HISTORY_LOG_START -->
+- **2026-12-24** | **Product Pitch Video Script:** Added docs/PRODUCT_PITCH_VIDEO_SCRIPT.md with 60s ad script (EN/Hinglish), 2m15s founder pitch script, scene-by-scene visual cues, AI B-roll prompts, and production checklist.
 - **2026-12-24** | **Complete Feature & Usage Guide:** Added docs/COMPLETE_FEATURE_AND_USAGE_GUIDE.md covering full architecture, Phases 0-13 features, 18 UI routes, API v1 routers, 10 ARQ jobs, 11 Alembic migrations, usage/deployment instructions, Ponytail skills, and honest verification matrix.
 - **2026-12-24** | **Phase 13C:** Added Phase 13 frontend controls (apps/web/lib/phase13-india.ts, Phase13Controls.tsx, api-client direct-to-R2 methods, phase13-india-features.test.tsx), updated IMPLEMENTATION_STATUS.md, verified single-head Alembic 0001->0011 chain.
 - **2026-12-24** | **Phase 13B:** Added Education Creator Mode boundary guard & prompt block, apps/api/app/domain/india.py (INR Decimal conversion, resumable upload offset parser, API-side SRT serializer), direct-to-R2 presign/complete endpoints (501 fallback on local), script=romanized SRT export, and ORM model sync for Alembic 0011.
